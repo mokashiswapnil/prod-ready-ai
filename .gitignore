@@ -1,0 +1,23 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Testing & cache
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local databases & persistent runtime data
+genai_platform.db
+data/
+qdrant_storage/
+qdrant_data/
+
+# Environment variables & secrets
+.env
+*.lock
+
+# OS specific
+.DS_Store
+Thumbs.db

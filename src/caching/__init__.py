@@ -1,0 +1,1 @@
+"""Caching and compaction module."""
