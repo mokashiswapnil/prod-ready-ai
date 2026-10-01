@@ -8,6 +8,7 @@ JS/TS Analogy:
     ```
 """
 
+from enum import Enum
 from typing import Dict, Any, List, Optional
 from pydantic import BaseModel
 
@@ -131,6 +132,85 @@ class SentenceWindowChunk(BaseModel):
     doc_id: str
     tenant_id: str
     position_idx: int
+
+
+class DocumentTypeClassifier:
+    """
+    Production Document Classifier: Automatically determines document genre & structure
+    using multi-signal heuristics (MIME/extension, regex syntax signatures, lexical density).
+    """
+
+    LEGAL_PATTERNS = [
+        r"(?i)\b(?:this agreement|by and between|in witness whereof|parties hereto|indemnification|governing law)\b",
+        r"(?i)\bsection\s+\d+\.\d+\b",
+        r"(?i)\b(?:non-disclosure|confidentiality|intellectual property rights|severability|force majeure)\b",
+    ]
+
+    API_SPEC_PATTERNS = [
+        r"(?i)\b(?:GET|POST|PUT|DELETE|PATCH)\s+/[a-zA-Z0-9_\-\./{}]+\b",
+        r"(?i)\b(?:HTTP/1\.[01]|HTTP/2|Status Code:\s*\d{3}|application/json|OpenAPI|Swagger)\b",
+        r"(?i)\b(?:request parameters|response payload|curl\s+-[X|H]|Bearer\s+[A-Za-z0-9_-]+)\b",
+    ]
+
+    FAQ_PATTERNS = [
+        r"(?i)(?:^|\n)\s*(?:Q:|Question\s*\d*:|FAQ|Frequently Asked Questions)",
+        r"(?i)(?:^|\n)\s*(?:A:|Answer\s*\d*:)",
+        r"(?i)\b(?:how do i|how can i|what is the process for|troubleshooting guide)\b",
+    ]
+
+    GLOSSARY_PATTERNS = [
+        r"(?i)(?:^|\n)\s*[-*]\s*\*\*[A-Za-z0-9_\s]+\*\*:\s+",
+        r"(?i)\b(?:definitions|glossary of terms|acronyms and abbreviations)\b",
+    ]
+
+    @classmethod
+    def classify(
+        cls,
+        text: str = "",
+        filename: Optional[str] = None,
+        explicit_type: Optional[str] = None
+    ) -> str:
+        """
+        Multi-tier classifier:
+        1. Explicit user metadata (if specified and != 'general' or 'auto')
+        2. Filename & extension signatures
+        3. Lexical regex patterns on first 3,000 characters
+        4. Default to 'general' (processed by Semantic Chunking)
+        """
+        import re
+        if explicit_type and explicit_type.strip().lower() not in ["", "general", "auto"]:
+            return explicit_type.strip().lower()
+
+        # Tier 1: Filename & Extension inspection
+        if filename:
+            fn_lower = filename.lower()
+            if any(fn_lower.endswith(ext) for ext in [".py", ".ts", ".js", ".go", ".java", ".sql", ".proto", ".yaml", ".yml", ".json"]):
+                return "api"
+            if any(kw in fn_lower for kw in ["contract", "nda", "msa", "sla", "terms", "agreement", "policy"]):
+                return "contract"
+            if any(kw in fn_lower for kw in ["faq", "qa", "troubleshooting", "checklist"]):
+                return "faq"
+            if any(kw in fn_lower for kw in ["spec", "rfc", "architecture", "api", "openapi", "swagger"]):
+                return "spec"
+
+        # Tier 2: Structural regex inspection on document header/body
+        sample = text[:3000] if text else ""
+        if not sample:
+            return "general"
+
+        if sum(bool(re.search(pat, sample)) for pat in cls.LEGAL_PATTERNS) >= 1:
+            return "contract"
+        if sum(bool(re.search(pat, sample)) for pat in cls.API_SPEC_PATTERNS) >= 1:
+            return "spec"
+        if sum(bool(re.search(pat, sample)) for pat in cls.FAQ_PATTERNS) >= 1:
+            return "faq"
+        if any(re.search(pat, sample) for pat in cls.GLOSSARY_PATTERNS):
+            return "glossary"
+
+        return "general"
+
+
+doc_classifier = DocumentTypeClassifier()
 
 
 class MultiStrategyChunkingEngine:
@@ -279,6 +359,75 @@ class MultiStrategyChunkingEngine:
             ))
 
         return results
+
+    @classmethod
+    def select_strategy(
+        cls,
+        doc_type: str = "general",
+        text: str = "",
+        filename: Optional[str] = None
+    ) -> str:
+        """
+        Decision Gate: Automatically determines whether to use Parent-Child,
+        Sentence-Window, or Semantic Chunking based on document structure & genre:
+        1. PARENT_CHILD: Structured technical specs, legal contracts, API docs, regulatory compliance, RFCs.
+        2. SENTENCE_WINDOW: FAQ knowledge bases, tabular definitions, glossaries, troubleshooting checklists.
+        3. SEMANTIC: Narrative articles, blogs, transcripts, post-mortems, general documentation.
+        """
+        # If doc_type is general/auto, infer from filename or content
+        if not doc_type or doc_type.lower() in ["general", "auto"]:
+            doc_type = DocumentTypeClassifier.classify(text=text, filename=filename, explicit_type=doc_type)
+
+        doc_type_lower = (doc_type or "").lower()
+        if any(t in doc_type_lower for t in ["spec", "contract", "legal", "api", "architecture", "rfc", "policy", "code"]):
+            return "PARENT_CHILD"
+        if any(t in doc_type_lower for t in ["faq", "qa", "glossary", "troubleshooting", "checklist"]):
+            return "SENTENCE_WINDOW"
+        return "SEMANTIC"
+
+    @classmethod
+    def chunk_document(
+        cls,
+        text: str,
+        doc_id: str,
+        tenant_id: str,
+        doc_type: str = "general",
+        strategy: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        """
+        Unified dispatch: routes the document through the designated or automatically selected chunking strategy.
+        """
+        selected = strategy or cls.select_strategy(doc_type=doc_type, text=text)
+        if selected == "PARENT_CHILD":
+            pc_chunks = cls.parent_child_chunking(text, doc_id, tenant_id)
+            return [
+                {
+                    "chunk_id": c.leaf_id,
+                    "doc_id": c.doc_id,
+                    "tenant_id": c.tenant_id,
+                    "strategy": "PARENT_CHILD",
+                    "text": c.leaf_text,
+                    "parent_context": c.parent_text,
+                    "metadata": c.metadata
+                }
+                for c in pc_chunks
+            ]
+        elif selected == "SENTENCE_WINDOW":
+            win_chunks = cls.sentence_window_chunking(text, doc_id, tenant_id)
+            return [
+                {
+                    "chunk_id": c.window_id,
+                    "doc_id": c.doc_id,
+                    "tenant_id": c.tenant_id,
+                    "strategy": "SENTENCE_WINDOW",
+                    "text": c.center_sentence,
+                    "surrounding_context": c.surrounding_window_text,
+                    "metadata": {"position_idx": c.position_idx}
+                }
+                for c in win_chunks
+            ]
+        else:
+            return cls.semantic_chunking(text, doc_id, tenant_id)
 
 
 chunking_engine = MultiStrategyChunkingEngine()

@@ -19,7 +19,7 @@ import asyncio
 from typing import List, Dict, Any
 from pydantic import BaseModel
 
-from src.retrieval.contextual import ContextualRetrievalProcessor
+from src.retrieval.contextual import ContextualRetrievalProcessor, chunking_engine
 from src.core.embeddings import embedding_service
 from src.data_ops.dedup import content_deduplicator
 from src.core.vector_store import vector_store
@@ -62,7 +62,20 @@ class LargeScaleIngestionPipeline:
             doc_id = doc["id"]
             title = doc.get("title", "Untitled")
             summary = doc.get("summary", "General Enterprise Document")
+            doc_type = doc.get("doc_type", "general")
+            strategy = doc.get("chunking_strategy")
+
             raw_sections = doc.get("sections", [])
+            # If full document text was supplied without pre-split sections:
+            if not raw_sections and "text" in doc:
+                produced_chunks = chunking_engine.chunk_document(
+                    text=doc["text"],
+                    doc_id=doc_id,
+                    tenant_id=tenant_id,
+                    doc_type=doc_type,
+                    strategy=strategy
+                )
+                raw_sections = [c["text"] for c in produced_chunks]
 
             doc_chunks = []
             for idx, text in enumerate(raw_sections):
