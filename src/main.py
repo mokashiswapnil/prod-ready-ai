@@ -30,6 +30,7 @@ from src.retrieval.graph_rag import graph_rag_engine, GraphEntity, GraphRelation
 from src.retrieval.hybrid_search import bm25_index
 from src.api.stream_router import router as stream_router
 from src.api.billing_router import router as billing_router
+from src.api.eval_router import router as eval_router
 
 
 @asynccontextmanager
@@ -115,6 +116,7 @@ app.add_middleware(
 # Mount Routers
 app.include_router(stream_router)
 app.include_router(billing_router)
+app.include_router(eval_router)
 
 
 @app.get("/healthz", tags=["System Health"])

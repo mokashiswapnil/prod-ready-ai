@@ -92,6 +92,7 @@ prod-ready-ai/
 │   ├── api/
 │   │   ├── dependencies.py            # Step 10: Inversion of Control Dependency Wiring
 │   │   ├── billing_router.py          # Step 11: Signed Billing Webhooks & Token Metering
+│   │   ├── eval_router.py             # Step 9 & 11: Recall@K, Precision@K, MRR, nDCG@K & CI Gate Endpoints
 │   │   └── stream_router.py           # Step 10 (Module 8): FastAPI SSE Streaming /v1/agent/stream
 │   └── main.py                        # Step 10: Lifespan Boot Handlers & Server Application
 └── tests/
@@ -155,11 +156,23 @@ prod-ready-ai/
 - **Topic 15 Content Deduplication**: SHA-256 chunk hashing against PostgreSQL to skip unchanged text.
 - *[WHY CHOSEN]*: Enables petabyte-scale throughput without degrading live cluster query performance.
 
-### Step 9: CI/CD Eval Gates & Production Debugging Runbooks
-- **Topic 22 CI/CD Eval Gates**: Automated Golden dataset evaluation checking Faithfulness (>= 0.92) and Answer Relevancy (>= 0.88).
+### Step 9: Formal Information Retrieval (IR) Metrics & CI/CD Eval Gates
+- **Mathematical Information Retrieval Formulas**:
+  - **Recall@K**: Measures the proportion of relevant documents successfully retrieved in the top-$K$ candidates:
+    $$\text{Recall}@K = \frac{|\text{Retrieved}_K \cap \text{Relevant}|}{|\text{Relevant}|}$$
+  - **Precision@K**: Measures the fraction of top-$K$ retrieved documents that are actually relevant:
+    $$\text{Precision}@K = \frac{|\text{Retrieved}_K \cap \text{Relevant}|}{K}$$
+  - **Mean Reciprocal Rank (MRR)**: Measures how early the *first* relevant document appears across queries:
+    $$\text{MRR} = \frac{1}{|Q|} \sum_{i=1}^{|Q|} \frac{1}{\text{rank}_i}$$
+  - **Normalized Discounted Cumulative Gain (nDCG@K)**: Evaluates ranked quality accounting for graded relevance ($rel_i$) and logarithmic position discounting:
+    $$\text{DCG}@K = \sum_{i=1}^K \frac{2^{rel_i} - 1}{\log_2(i + 1)}, \quad \text{nDCG}@K = \frac{\text{DCG}@K}{\text{IDCG}@K}$$
+- **Dedicated Evaluation REST Endpoints**:
+  - `POST /v1/evals/ir-metrics`: Evaluates single-query ranking (Recall@K, Precision@K, MRR, nDCG@K).
+  - `POST /v1/evals/batch-ir-metrics`: Computes aggregate mean metrics across multi-query test benchmarks.
+  - `POST /v1/evals/ci-gate`: Automated Golden dataset CI evaluation checking Faithfulness ($\ge 0.92$), Answer Relevancy ($\ge 0.88$), Recall@5 ($\ge 0.80$), and MRR ($\ge 0.70$).
 - **Topic 23 Diagnostic Playbooks**: Embedded runbooks for "Over-Constrained Prompt Syndrome", "Recency Decay Mitigation", and "LLM-Judge Swap Test Debiasing".
 - **Topic 24 Multimodal RAG**: Bounding-box Intersection-over-Union (IoU) and tabular matrix alignment metrics.
-- *[WHY CHOSEN]*: Prevents prompt and retrieval regressions from reaching production.
+- *[WHY CHOSEN]*: Prevents retrieval recall degradation and factual hallucinations from silently reaching production.
 
 ### Step 10: FastAPI SSE Streaming Server
 - Exposes `POST /v1/agent/stream` using asynchronous generators (`yield`).
