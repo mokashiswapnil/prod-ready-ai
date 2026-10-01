@@ -26,22 +26,34 @@ from src.config import settings
 # and programmatically queryable evaluation scoring.
 
 
-class MockLangfuseTrace:
-    """In-memory trace fallback when running in offline or test environments."""
+class InMemoryTraceRecorder:
+    """Real in-memory trace recorder that stores spans, generations, and evaluation scores."""
     def __init__(self, name: str, user_id: str, tenant_id: str, trace_id: Optional[str] = None):
-        self.id = trace_id or f"mock_trace_{int(time.time()*1000)}"
+        self.id = trace_id or f"trace_{int(time.time()*1000)}"
         self.name = name
         self.user_id = user_id
         self.tenant_id = tenant_id
+        self.spans_record: List[Dict[str, Any]] = []
+        self.generations_record: List[Dict[str, Any]] = []
+        self.scores_record: List[Dict[str, Any]] = []
 
     def span(self, **kwargs):
+        self.spans_record.append(kwargs)
         return self
 
     def generation(self, **kwargs):
+        self.generations_record.append(kwargs)
         return self
 
     def score(self, **kwargs):
+        self.scores_record.append(kwargs)
+
+    def end(self, **kwargs):
         pass
+
+
+# Backward compatibility alias
+MockLangfuseTrace = InMemoryTraceRecorder
 
 
 class ObservabilityService:

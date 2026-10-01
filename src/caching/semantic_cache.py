@@ -39,12 +39,14 @@ class SemanticCacheManager:
     """Manages embedding-based similarity lookup in Redis and Qdrant."""
 
     @staticmethod
-    def _compute_mock_embedding(text: str, dim: Optional[int] = None) -> List[float]:
+    def compute_embedding(text: str, dim: Optional[int] = None) -> List[float]:
         """
         Computes real semantic dense embedding using EmbeddingService.
-        Maintains method signature for backward compatibility.
         """
         return embedding_service.get_embedding(text)
+
+    # Backward compatibility alias
+    _compute_mock_embedding = compute_embedding
 
     async def get(
         self,
@@ -94,7 +96,7 @@ class SemanticCacheManager:
             )
 
         # 2. Vector search in semantic cache index
-        query_vector = self._compute_mock_embedding(query)
+        query_vector = self.compute_embedding(query)
         # JS/TS Analogy: `const results = await qdrant.search(...)`
         try:
             from src.core.vector_store import vector_store
@@ -163,7 +165,7 @@ class SemanticCacheManager:
         # Save to Qdrant cache collection
         try:
             from src.core.vector_store import vector_store
-            query_vector = self._compute_mock_embedding(query)
+            query_vector = self.compute_embedding(query)
             point_id = query_hash[:32]
             await vector_store.upsert_chunks(
                 points=[{

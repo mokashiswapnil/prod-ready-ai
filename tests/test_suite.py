@@ -147,7 +147,7 @@ async def test_step4_retrieval_topology_and_graphrag():
     bm25_index.index_document(chunk.chunk_id, chunk.full_searchable_text, {"tenant_id": tenant, "doc_id": chunk.doc_id, "text": chunk.full_searchable_text})
 
     # Single-Stage In-Graph Payload Bitset Filtering Test
-    vec = SemanticCacheManager._compute_mock_embedding(chunk.full_searchable_text)
+    vec = SemanticCacheManager.compute_embedding(chunk.full_searchable_text)
     await vector_store.upsert_chunks([{
         "id": "point_bitset_01",
         "vector": vec,

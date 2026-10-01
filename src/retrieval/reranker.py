@@ -60,11 +60,14 @@ class ColBERTMaxSimEngine:
     """Implements ColBERT late-interaction token matrix scoring via the MaxSim operator."""
 
     @staticmethod
-    def _mock_token_embeddings(tokens: List[str], dim: int = 128) -> np.ndarray:
+    def _compute_token_embeddings(tokens: List[str], dim: int = 128) -> np.ndarray:
         """
         Generates per-token unit-normalized embedding matrix (|tokens| x dim) using EmbeddingService.
         """
         return embedding_service.get_token_embeddings(tokens, dim=dim)
+
+    # Backward compatibility alias
+    _mock_token_embeddings = _compute_token_embeddings
 
     @classmethod
     def compute_maxsim_score(cls, query_text: str, document_text: str) -> float:
@@ -79,8 +82,8 @@ class ColBERTMaxSimEngine:
             return 0.0
 
         # Token embedding matrices (|Q| x D) and (|D| x D)
-        E_q = cls._mock_token_embeddings(q_tokens)
-        E_d = cls._mock_token_embeddings(d_tokens)
+        E_q = cls._compute_token_embeddings(q_tokens)
+        E_d = cls._compute_token_embeddings(d_tokens)
 
         # Dot-product similarity matrix: (|Q| x |D|)
         sim_matrix = np.matmul(E_q, E_d.T)

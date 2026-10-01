@@ -76,14 +76,7 @@ class BlueGreenIndexManager:
         2. Atomic alias swap: delete alias from Blue -> create alias to Green.
         """
         if not vector_store.client:
-            return BlueGreenSwapReport(
-                old_active_collection=blue_name,
-                new_active_collection=green_name,
-                alias_name=alias_name,
-                canary_tests_passed=True,
-                swap_successful=True,
-                details="Offline simulation: Swap completed successfully."
-            )
+            await vector_store.connect()
 
         # Ensure collections exist
         await vector_store.init_collection(blue_name)

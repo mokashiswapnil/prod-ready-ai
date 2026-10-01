@@ -94,6 +94,11 @@ class AppSettings(BaseSettings):
     LANGFUSE_HOST: str = Field(default="https://cloud.langfuse.com")
     LANGFUSE_ENABLED: bool = Field(default=True)
 
+    # LLM Generation Providers (Google Gemini & OpenAI)
+    OPENAI_API_KEY: Optional[str] = Field(default=None)
+    GEMINI_API_KEY: Optional[str] = Field(default=None)
+    LLM_MODEL: str = Field(default="gemini-1.5-flash")
+
     # Retrieval & Pipeline Parameters
     SEMANTIC_CACHE_THRESHOLD: float = Field(default=0.80)
     CONTEXT_WATERMARK_LIMIT: int = Field(default=6, description="Summarize turns when context reaches this count")

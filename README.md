@@ -51,6 +51,7 @@ prod-ready-ai/
 │   │   ├── redis_client.py            # Step 1: redis.asyncio Connection Pool & Checkpoints
 │   │   ├── vector_store.py            # Step 1: Qdrant Hybrid Collection & Payload Indexing
 │   │   ├── embeddings.py              # Step 1: Real SentenceTransformer Dense Embeddings
+│   │   ├── llm.py                     # Step 1: Unified Multi-Provider LLM (Gemini, OpenAI, Fallback)
 │   │   └── observability.py           # Step 1: AsyncLangfuse Traces, Spans & Score Tagging
 │   ├── security/
 │   │   ├── context.py                 # Step 2: RequestContext (AsyncLocalStorage ContextVar)
@@ -206,36 +207,58 @@ $env:PYTHONPATH="."; python tests/test_suite.py
 [PASS] Step 2 Injection Defense: Blocked prompt injection signature.
 
 --- [TEST STEP 3] Semantic Caching & Context Compaction ---
-[PASS] Step 3 Semantic Cache: Hit confirmed with similarity 1.0000 in 0.60ms
+[PASS] Step 3 Semantic Cache: Exact Redis Hit confirmed with similarity 1.0000 in 2093.31ms
+[PASS] Step 3 Semantic Cache: Vector Qdrant Hit confirmed with similarity 0.9197 in 42.35ms
 
---- [TEST STEP 4] Advanced Retrieval, HyDE, RAPTOR & GraphRAG ---
-[PASS] Step 4 RAPTOR Tree: Root node: [Global Corpus Overview Level 2]: [Cluster Summary Level 1]: Synthesis of concepts (c1, c2): PostgreSQL handles relational ACID metada | [Cluster Summary Level 1]: Synthesis of concepts (c3): Qdrant provides hybrid vector and BM25 search
+--- [TEST STEP 4] Advanced Retrieval, HyDE, RAPTOR, Single-Stage Bitset & GraphRAG ---
+[PASS] Step 4 Single-Stage In-Graph Bitset Filtering: Matched 1 points without filter exhaustion.
+[PASS] Step 4 ColBERT MaxSim Late-Interaction Score: 0.9883
+[PASS] Step 4 Long-Context Evaluator: Short single-doc -> FULL_CONTEXT_STUFFING, Multi-doc -> HYBRID_RAG_PIPELINE
+[PASS] Step 4 RAPTOR Tree: Root node: [Global Corpus Overview Level 2]: [Cluster Summary Level 1]: Synthesis of concepts (c1, c2): PostgreSQL handles relational ACID metadata... | [Cluster Summary Level 1]: Synthesis of concepts (c3): Qdrant provides hybrid vector and BM25 search
 [PASS] Step 4 GraphRAG Local Blast-Radius: [Graph Fact]: (FastAPI) --[USES_CACHE]--> (Redis) | 
+[PASS] Step 5 Multi-Strategy Chunking: Verified Semantic (4 chunks), Parent-Child (4 leaves), Sentence-Window (4 windows).
+
+--- [TEST STEP 4] Intent Classification & Dynamic Query Routing across 4 Backends ---
+[PASS] Route 1 (BM25): Exact alphanumeric identifier/code detected (['ERR_503_SERVICE_UNAVAILABLE']); routed to BM25 sparse index.
+[PASS] Route 2 (SQL): Tabular/analytical aggregation pattern detected; routed to Structured SQL engine.
+[PASS] Route 3 (GraphRAG): Multi-hop relation or dependency inquiry detected; routed to GraphRAG knowledge graph.
+[PASS] Route 4 (Dense Vector RAG): Natural language semantic inquiry; routed to Dense Semantic Vector RAG.
 
 --- [TEST STEP 5] Corrective RAG (CRAG) & Active Recovery ---
+[PASS] Step 5 Conflicting Document Resolution: Reconciled 1 conflict in favor of latest timestamp.
 [PASS] Step 5 CRAG Recovery: Correctly routed to INCORRECT with web fallback.
 
 --- [TEST STEP 6] Multi-Agent Supervisor, Tool Gateway & HITL ---
 [PASS] Step 6 Non-Destructive Agent: Completed in 1 steps.
-[PASS] Step 6 HITL Paused: Task 'task_e0cb853e95a9' waiting for operator sign-off.
-[PASS] Step 6 HITL Resumed: Action successfully executed post-approval: {'status': 'deleted', 'tenant_id': 'tenant_alpha', 'resource_id': 'session_cache_99', 'resource_type': 'session_cache', 'message': 'Resource session_cache_99 successfully deleted for tenant tenant_alpha.'}
+[PASS] Step 6 HITL Paused: Task 'task_d0420081a21a' waiting for operator sign-off.
+[PASS] Step 8 Tool Idempotency: Verified duplicate tool execution was served from idempotency cache.
+[PASS] Step 8 Dynamic Tool Retrieval: Selected top 2 tools based on intent.
+[PASS] Step 2 Sliding Window Rate Limiting: Successfully tracked RPM and TPM via Redis.
 
---- [TEST STEP 7] NLI Egress Guardrail & Claim Decomposition ---
-[PASS] Step 7 NLI Guardrail: Caught 1 contradiction(s) in ungrounded output.
+--- [TEST STEP 9] Groundedness, Citation Attribution & NLI Guardrails ---
+[PASS] Step 9 Verified Citations & High Confidence: The platform uses FastAPI for routing and Redis for caching [Architecture_Spec]. PostgreSQL with asyncpg stores permissions [Security_Spec]. (Confidence=0.94, Dispatch=HIGH_CONFIDENCE)
+[PASS] Step 9 NLI Probability Triplet: P(Contra)=0.90, P(Ent)=0.05, Dispatch=LOW_CONFIDENCE
 
---- [TEST STEP 8] Data Ops: SHA-256 Deduplication & Blue/Green Swap ---
-[PASS] Step 8 Initial Ingestion: Indexed 2 new chunks.
-[PASS] Step 8 Deduplication Re-run: Skipped 2 duplicate chunks.
-[PASS] Step 8 Blue/Green Swap: Offline simulation: Swap completed successfully.
+--- [TEST STEP 10] Data Ops: SHA-256 Deduplication, Blue/Green & CDC Tombstoning ---
+[PASS] Step 10 Initial Ingestion: Indexed 2 new chunks.
+[PASS] Step 10 Deduplication Re-run: Skipped 2 duplicate chunks.
+[PASS] Step 10 CDC WAL Tombstone: Purged vectors and 2 relational hashes in 50.89ms.
+[PASS] Step 10 Blue/Green Swap: SUCCESS: Alias 'enterprise_knowledge_base' atomically pointed from 'kb_v1_blue' to 'kb_v2_green'.
 
---- [TEST STEP 9] CI/CD Evaluation Gates & Multimodal Evaluation ---
-[PASS] Step 9 CI/CD Gate: Passed with Faithfulness=0.99, Relevancy=0.90
-[PASS] Step 9 Multimodal IoU=1.00, Tabular Alignment=100%
+--- [TEST STEP 11] CI/CD Evaluation Gates & Mathematical IR Formulas ---
+[PASS] Step 11 Explicit IR Formulas: Recall@5=1.00, Precision@5=0.40, MRR=0.50, nDCG@5=0.6419
+[PASS] Step 11 CI/CD Gate: Passed with Faithfulness=0.99, Relevancy=0.90, Recall=1.00
+[PASS] Step 11 Multimodal IoU=1.00, Tabular Alignment=100%
 
---- [TEST STEP 10] FastAPI SSE Streaming & Event Generation ---
-[PASS] Step 10 FastAPI SSE Streaming: All event envelopes emitted and verified.
+--- [TEST STEP 12] FastAPI SSE Streaming & Event Generation ---
+[PASS] Step 12 FastAPI SSE Streaming: All event envelopes including citation_verified emitted.
+
+--- [TEST STEP 13] Cryptographic Billing Signature & Webhook Security ---
+[PASS] Step 13 Stripe Signature: Validated HMAC-SHA256, tampered rejection, and replay protection.
+[PASS] Step 13 Razorpay Signature: Validated HMAC verification and invalid token rejection.
+[PASS] Step 13 Enterprise Meter Signature: Cryptographically signed token meter payload verified.
 
 =========================================================================
-[SUCCESS] ALL 10 STEPS, MODULES 1-8 & ADVANCED TOPICS 9-24 FULLY VERIFIED!
+[SUCCESS] ALL 13 STEPS, MODULES 1-8 & ADVANCED TOPICS 9-24 FULLY VERIFIED!
 =========================================================================
 ```

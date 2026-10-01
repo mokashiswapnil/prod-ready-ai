@@ -15,7 +15,7 @@ JS/TS Analogy:
 import asyncio
 import math
 import re
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Tuple, Set, Optional
 from collections import defaultdict
 from pydantic import BaseModel
 
@@ -39,20 +39,43 @@ class SearchCandidate(BaseModel):
     metadata: Dict[str, Any] = {}
 
 
-class BM25SparseEngine:
-    """In-memory BM25 sparse keyword index for token-level term frequency ranking."""
+import json
+import os
 
-    def __init__(self, k1: float = 1.5, b: float = 0.75):
+
+class BM25SparseEngine:
+    """Production BM25 sparse keyword inverted index with postings lists and persistence."""
+
+    STOPWORDS = {
+        "a", "about", "above", "after", "again", "against", "all", "am", "an", "and", "any", "are",
+        "as", "at", "be", "because", "been", "before", "being", "below", "between", "both", "but",
+        "by", "could", "did", "do", "does", "doing", "down", "during", "each", "few", "for", "from",
+        "further", "had", "has", "have", "having", "he", "her", "here", "hers", "herself", "him",
+        "himself", "his", "how", "i", "if", "in", "into", "is", "it", "its", "itself", "me", "more",
+        "most", "my", "myself", "no", "nor", "not", "of", "off", "on", "once", "only", "or", "other",
+        "ought", "our", "ours", "ourselves", "out", "over", "own", "same", "she", "should", "so",
+        "some", "such", "than", "that", "the", "their", "theirs", "them", "themselves", "then",
+        "there", "these", "they", "this", "those", "through", "to", "too", "under", "until", "up",
+        "very", "was", "we", "were", "what", "when", "where", "which", "while", "who", "whom",
+        "why", "with", "would", "you", "your", "yours", "yourself", "yourselves"
+    }
+
+    def __init__(self, k1: float = 1.5, b: float = 0.75, storage_path: str = "./data/bm25_index.json"):
         self.k1 = k1
         self.b = b
+        self.storage_path = storage_path
         self.corpus: Dict[str, Dict[str, Any]] = {}
         self.doc_lengths: Dict[str, int] = {}
         self.avg_doc_length: float = 0.0
         self.term_freqs: Dict[str, Dict[str, int]] = {}  # chunk_id -> term -> count
         self.doc_freqs: Dict[str, int] = defaultdict(int)  # term -> num docs containing term
+        self.inverted_index: Dict[str, Set[str]] = defaultdict(set)  # term -> set of chunk_ids
 
-    def _tokenize(self, text: str) -> List[str]:
-        return [t.lower() for t in re.findall(r"\w+", text)]
+    def _tokenize(self, text: str, filter_stopwords: bool = False) -> List[str]:
+        tokens = [t.lower() for t in re.findall(r"\w+", text)]
+        if filter_stopwords:
+            tokens = [t for t in tokens if t not in self.STOPWORDS and len(t) > 1]
+        return tokens
 
     def index_document(self, chunk_id: str, text: str, payload: Dict[str, Any]):
         tokens = self._tokenize(text)
@@ -70,18 +93,26 @@ class BM25SparseEngine:
 
         for t in tf.keys():
             self.doc_freqs[t] += 1
+            self.inverted_index[t].add(chunk_id)
 
     def search(self, query: str, tenant_id: str, limit: int = 20) -> List[Dict[str, Any]]:
         tokens = self._tokenize(query)
         scores: Dict[str, float] = defaultdict(float)
         n_docs = max(len(self.corpus), 1)
 
-        for chunk_id, payload in self.corpus.items():
+        # Inverted index candidate selection: only evaluate docs containing at least one query term
+        candidate_chunk_ids: Set[str] = set()
+        for t in tokens:
+            if t in self.inverted_index:
+                candidate_chunk_ids.update(self.inverted_index[t])
+
+        for chunk_id in candidate_chunk_ids:
+            payload = self.corpus.get(chunk_id, {})
             if payload.get("tenant_id") != tenant_id:
                 continue
 
-            doc_len = self.doc_lengths[chunk_id]
-            tf_map = self.term_freqs[chunk_id]
+            doc_len = self.doc_lengths.get(chunk_id, 0)
+            tf_map = self.term_freqs.get(chunk_id, {})
 
             for t in tokens:
                 if t in tf_map:
@@ -100,6 +131,37 @@ class BM25SparseEngine:
             }
             for chunk_id, score in sorted_chunks
         ]
+
+    def save_index(self, path: Optional[str] = None):
+        target = path or self.storage_path
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        data = {
+            "corpus": self.corpus,
+            "doc_lengths": self.doc_lengths,
+            "avg_doc_length": self.avg_doc_length,
+            "term_freqs": self.term_freqs,
+            "doc_freqs": dict(self.doc_freqs),
+            "inverted_index": {k: list(v) for k, v in self.inverted_index.items()}
+        }
+        with open(target, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+    def load_index(self, path: Optional[str] = None) -> bool:
+        target = path or self.storage_path
+        if not os.path.exists(target):
+            return False
+        try:
+            with open(target, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            self.corpus = data.get("corpus", {})
+            self.doc_lengths = data.get("doc_lengths", {})
+            self.avg_doc_length = data.get("avg_doc_length", 0.0)
+            self.term_freqs = data.get("term_freqs", {})
+            self.doc_freqs = defaultdict(int, data.get("doc_freqs", {}))
+            self.inverted_index = defaultdict(set, {k: set(v) for k, v in data.get("inverted_index", {}).items()})
+            return True
+        except Exception:
+            return False
 
 
 bm25_index = BM25SparseEngine()

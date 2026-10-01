@@ -8,7 +8,7 @@ JS/TS Analogy:
     ```
 """
 
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from pydantic import BaseModel
 
 # [WHY WE CHOSE THIS]:
@@ -28,15 +28,40 @@ class ContextualChunk(BaseModel):
     metadata: Dict[str, Any] = {}
 
 
+from src.core.llm import llm_service
+
+
 class ContextualRetrievalProcessor:
     """Generates situation headers and constructs contextual chunks for indexing."""
 
     @staticmethod
-    def generate_situation_header(doc_title: str, doc_summary: str, section_name: str) -> str:
+    def generate_situation_header(
+        doc_title: str,
+        doc_summary: str,
+        section_name: str = "General",
+        raw_chunk: Optional[str] = None,
+        use_llm: bool = False
+    ) -> str:
         """
         Creates a concise ~50 token header embedding the document's broader narrative.
-        In production, generated via lightweight LLM (e.g., Haiku / Flash) or structured parser.
+        Executes Anthropic Contextual Retrieval pattern via LLM when requested or available,
+        with deterministic template fallback.
         """
+        if use_llm and raw_chunk:
+            prompt = (
+                f"<document>\nTitle: {doc_title}\nSummary: {doc_summary}\n</document>\n\n"
+                f"Here is the chunk we want to situate within the whole document:\n"
+                f"<chunk>\n{raw_chunk}\n</chunk>\n\n"
+                f"Please give a short, concise contextual description of 1-2 sentences situated in this document."
+            )
+            llm_header = llm_service.generate(
+                prompt=prompt,
+                system_instruction="You are an expert at situating text chunks in whole document context.",
+                max_tokens=60
+            )
+            if llm_header and len(llm_header.strip()) > 10:
+                return f"[Document: {doc_title} | Section: {section_name} | Context: {llm_header.strip()}]"
+
         header = f"[Document: {doc_title} | Context: {doc_summary} | Section: {section_name}]"
         return header
 
@@ -51,10 +76,17 @@ class ContextualRetrievalProcessor:
         doc_title: str,
         doc_summary: str,
         section_name: str = "General",
-        metadata: Dict[str, Any] = None
+        metadata: Dict[str, Any] = None,
+        use_llm: bool = False
     ) -> ContextualChunk:
         """Enriches raw text with situational context before vector and sparse tokenization."""
-        header = cls.generate_situation_header(doc_title, doc_summary, section_name)
+        header = cls.generate_situation_header(
+            doc_title=doc_title,
+            doc_summary=doc_summary,
+            section_name=section_name,
+            raw_chunk=raw_text,
+            use_llm=use_llm
+        )
         full_text = f"{header}\n{raw_text}"
         return ContextualChunk(
             chunk_id=chunk_id,
