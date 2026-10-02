@@ -38,7 +38,9 @@ class ToolGateway:
     """Production gateway managing tool registry, input validation, and execution safety."""
 
     def __init__(self):
-        """Initializes an empty tool gateway registry for tools and handlers."""
+        """
+        Initializes an empty tool gateway registry for tools and handlers.
+        """
         self._registry: Dict[str, Dict[str, Any]] = {}
 
     def register_tool(
@@ -50,7 +52,17 @@ class ToolGateway:
         is_destructive: bool = False,
         required_role: str = "member"
     ):
-        """Registers a typed tool handler with schema and safety flags."""
+        """
+        Registers a typed tool handler with schema and safety flags.
+
+        Args:
+            name (str): Parameter for name.
+            description (str): Parameter for description.
+            schema (type[BaseModel]): Parameter for schema.
+            handler (Callable[..., Coroutine[Any, Any, Any]]): Parameter for handler.
+            is_destructive (bool): Parameter for is destructive. (default: False)
+            required_role (str): Parameter for required role. (default: 'member')
+        """
         self._registry[name] = {
             "definition": ToolDefinition(
                 name=name,
@@ -66,17 +78,29 @@ class ToolGateway:
         }
 
     def get_tool_definitions(self) -> Dict[str, ToolDefinition]:
-        """Returns a dictionary mapping tool names to their serializable JSON schemas."""
+        """
+        Returns a dictionary mapping tool names to their serializable JSON schemas.
+
+        Returns:
+            Dict[str, ToolDefinition]: Structured dictionary containing execution metadata or results.
+        """
         return {k: v["definition"] for k, v in self._registry.items()}
 
     def retrieve_relevant_tools(self, query: str, top_k: int = 3) -> List[ToolDefinition]:
         """
         Step 8: Dynamic Tool Retrieval.
+
         If platform defines >20 tools, vector/lexical search tool descriptions to inject ONLY
         the top-3 relevant schemas into the prompt, preventing context bloat and tool distraction.
-
         JS/TS Analogy:
-            `tools.filter(t => matchesIntent(query, t.description)).slice(0, topK)`
+        `tools.filter(t => matchesIntent(query, t.description)).slice(0, topK)`
+
+        Args:
+            query (str): The natural language query or instruction string.
+            top_k (int): Maximum number of candidate records or items to retrieve. (default: 3)
+
+        Returns:
+            List[ToolDefinition]: List of matched items, processed chunks, or evaluation results.
         """
         if len(self._registry) <= top_k:
             return list(self.get_tool_definitions().values())
@@ -92,19 +116,34 @@ class ToolGateway:
         return [item[1] for item in scored_tools[:top_k]]
 
     def is_destructive(self, tool_name: str) -> bool:
-        """Checks if a registered tool is marked destructive, requiring Human-In-The-Loop approval."""
+        """
+        Checks if a registered tool is marked destructive, requiring Human-In-The-Loop approval.
+
+        Args:
+            tool_name (str): Parameter for tool name.
+
+        Returns:
+            bool: True if the is destructive operation succeeded/evaluated positive, False otherwise.
+        """
         tool_entry = self._registry.get(tool_name)
         return tool_entry["is_destructive"] if tool_entry else False
 
     async def execute(self, request: ToolExecutionRequest) -> ToolExecutionResponse:
         """
         Executes a registered tool securely:
+
         1. Checks tool existence.
         2. Idempotency Key check: if provided, skips duplicate billing/mutations.
         3. Validates parameters against Pydantic schema.
         4. Enforces tenant injection from RequestContext (overriding LLM args).
         5. Validates SQL injection filters if applicable.
         6. Encapsulates all execution exceptions into graceful error responses.
+
+        Args:
+            request (ToolExecutionRequest): HTTP request object or incoming endpoint payload model.
+
+        Returns:
+            ToolExecutionResponse: Instance of `ToolExecutionResponse`.
         """
         start_time = time.time()
         tool_name = request.tool_name

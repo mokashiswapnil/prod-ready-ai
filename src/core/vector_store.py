@@ -31,7 +31,15 @@ from src.config import settings
 
 
 def _format_point_id(raw_id: Any) -> str:
-    """Ensures Qdrant receives a valid UUID or integer ID."""
+    """
+    Ensures Qdrant receives a valid UUID or integer ID.
+
+    Args:
+        raw_id (Any): Parameter for raw id.
+
+    Returns:
+        str: Output string or serialized payload.
+    """
     if isinstance(raw_id, int):
         return raw_id
     id_str = str(raw_id)
@@ -46,13 +54,17 @@ class QdrantVectorStore:
     """Manages collections, hybrid indexing, and single-stage in-graph filtered vector queries in Qdrant."""
 
     def __init__(self):
-        """Initializes the Qdrant vector database container with default collection configuration."""
+        """
+        Initializes the Qdrant vector database container with default collection configuration.
+        """
         self.client: Optional[AsyncQdrantClient] = None
         self.collection_name = settings.QDRANT_COLLECTION_NAME
         self._loop = None
 
     async def _ensure_connected(self):
-        """Auto-connects to real Qdrant service if not already connected or event loop changed."""
+        """
+        Auto-connects to real Qdrant service if not already connected or event loop changed.
+        """
         try:
             current_loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -64,6 +76,9 @@ class QdrantVectorStore:
     async def connect(self):
         """
         Initializes connection to Qdrant cluster (network daemon or embedded persistent storage engine).
+
+        Raises:
+            RuntimeError: If an error or invalid state occurs during execution.
         """
         if self.client is not None:
             await self.close()
@@ -108,7 +123,9 @@ class QdrantVectorStore:
             await self.client.get_collections()
 
     async def close(self):
-        """Closes the client connection."""
+        """
+        Closes the client connection.
+        """
         if self.client and hasattr(self.client, "close"):
             try:
                 await self.client.close()
@@ -119,7 +136,11 @@ class QdrantVectorStore:
     async def init_collection(self, collection_name: Optional[str] = None):
         """
         Creates collection with payload indexes for single-stage in-graph bitset filtering
+
         and HNSW/PQ optimizations.
+
+        Args:
+            collection_name (Optional[str]): Name of the vector collection or alias index. (default: None)
         """
         await self._ensure_connected()
         if not self.client or qmodels is None:
@@ -178,6 +199,10 @@ class QdrantVectorStore:
     ):
         """
         Inserts or updates vector points in Qdrant with payload metadata.
+
+        Args:
+            points (List[Dict[str, Any]]): Parameter for points.
+            collection_name (Optional[str]): Name of the vector collection or alias index. (default: None)
         """
         await self._ensure_connected()
         if not self.client or qmodels is None or not points:
@@ -224,8 +249,23 @@ class QdrantVectorStore:
     ) -> List[Dict[str, Any]]:
         """
         Executes Single-Stage In-Graph Payload Bitset Filtering in Qdrant.
+
         Filters by tenant_id, document type, timestamp ranges, and RBAC roles simultaneously
         during HNSW traversal to prevent filter exhaustion.
+
+        Args:
+            query_vector (List[float]): Dense float embedding vector array.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            doc_type (Optional[str]): Parameter for doc type. (default: None)
+            date_from (Optional[float]): Parameter for date from. (default: None)
+            date_to (Optional[float]): Parameter for date to. (default: None)
+            roles (Optional[List[str]]): Parameter for roles. (default: None)
+            limit (int): Maximum number of candidate records or items to retrieve. (default: 10)
+            score_threshold (Optional[float]): Minimum similarity or confidence score cut-off (0.0 to 1.0). (default: None)
+            collection_name (Optional[str]): Name of the vector collection or alias index. (default: None)
+
+        Returns:
+            List[Dict[str, Any]]: Structured dictionary containing execution metadata or results.
         """
         await self._ensure_connected()
         if not self.client or qmodels is None:
@@ -306,7 +346,14 @@ class QdrantVectorStore:
             return []
 
     async def delete_by_doc_id(self, doc_id: str, tenant_id: str, collection_name: Optional[str] = None):
-        """Purges document vectors from Qdrant matching tenant and doc_id (CDC Tombstone)."""
+        """
+        Purges document vectors from Qdrant matching tenant and doc_id (CDC Tombstone).
+
+        Args:
+            doc_id (str): Unique identifier for the document or chunk entity.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            collection_name (Optional[str]): Name of the vector collection or alias index. (default: None)
+        """
         await self._ensure_connected()
         if not self.client or qmodels is None:
             return

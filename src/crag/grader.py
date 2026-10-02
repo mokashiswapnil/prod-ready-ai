@@ -38,7 +38,16 @@ class DocumentRelevanceGrader:
     def grade_chunk(cls, query: str, chunk_id: str, text: str) -> ChunkRelevanceGrade:
         """
         Grades a single chunk for relevance against the user's intent.
+
         In production, executes a fast structured-output model (e.g. GPT-4o-mini or Gemini 1.5 Flash).
+
+        Args:
+            query (str): The natural language query or instruction string.
+            chunk_id (str): Unique identifier for the document or chunk entity.
+            text (str): Raw textual content to process, parse, or evaluate.
+
+        Returns:
+            ChunkRelevanceGrade: Instance of `ChunkRelevanceGrade`.
         """
         q_words = set(query.lower().split())
         sentences = [s.strip() for s in text.split(".") if s.strip()]

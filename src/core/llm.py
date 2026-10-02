@@ -19,7 +19,9 @@ class LLMService:
     """Production LLM provider supporting OpenAI, Gemini, and resilient offline fallbacks."""
 
     def __init__(self):
-        """Initializes the multi-provider LLM router state container."""
+        """
+        Initializes the multi-provider LLM router state container.
+        """
         self._openai_client = None
         self._gemini_client = None
         self._initialized = False
@@ -27,6 +29,7 @@ class LLMService:
     def _init_clients(self):
         """
         Lazily initializes official SDK clients for OpenAI and Google Gemini using configured API keys.
+
         Gracefully logs warnings if credentials are absent and enables offline deterministic fallbacks.
         """
         if self._initialized:
@@ -62,7 +65,17 @@ class LLMService:
     ) -> Optional[str]:
         """
         Executes a real LLM generation call using the best available configured provider.
+
         Returns None if no API provider is reachable.
+
+        Args:
+            prompt (str): The natural language query or instruction string.
+            system_instruction (Optional[str]): Parameter for system instruction. (default: None)
+            max_tokens (int): Parameter for max tokens. (default: 500)
+            temperature (float): Parameter for temperature. (default: 0.2)
+
+        Returns:
+            Optional[str]: Output string or serialized payload.
         """
         self._init_clients()
 

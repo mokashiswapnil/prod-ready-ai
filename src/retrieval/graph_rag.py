@@ -44,13 +44,20 @@ class GraphRAGEngine:
     """Manages knowledge graph topology, community summaries, and dual-mode retrieval."""
 
     def __init__(self):
-        """Initializes an empty directed NetworkX graph and community summary store."""
+        """
+        Initializes an empty directed NetworkX graph and community summary store.
+        """
         # JS/TS Analogy: `this.graph = new DirectedGraph();`
         self.graph: nx.DiGraph = nx.DiGraph()
         self.community_summaries: Dict[int, str] = {}
 
     def add_entity(self, entity: GraphEntity):
-        """Adds a concept node with typed attributes and description to the knowledge graph."""
+        """
+        Adds a concept node with typed attributes and description to the knowledge graph.
+
+        Args:
+            entity (GraphEntity): Parameter for entity.
+        """
         self.graph.add_node(
             entity.name,
             entity_type=entity.entity_type,
@@ -58,7 +65,12 @@ class GraphRAGEngine:
         )
 
     def add_relation(self, rel: GraphRelationship):
-        """Creates a directed edge between entities representing a semantic dependency or relation."""
+        """
+        Creates a directed edge between entities representing a semantic dependency or relation.
+
+        Args:
+            rel (GraphRelationship): Parameter for rel.
+        """
         self.graph.add_edge(
             rel.source,
             rel.target,
@@ -70,6 +82,7 @@ class GraphRAGEngine:
     def detect_communities_and_summarize(self):
         """
         Partitions the graph into modular communities using greedy modularity / connected components
+
         and generates high-level summaries for Global Search.
         """
         # Convert to undirected for community partitioning
@@ -90,7 +103,15 @@ class GraphRAGEngine:
     def local_search(self, seed_entities: List[str], max_hops: int = 2) -> List[str]:
         """
         Local Search: Explores the k-hop ego blast-radius around target entities.
+
         Captures direct dependencies, shared attributes, and immediate subgraphs.
+
+        Args:
+            seed_entities (List[str]): Parameter for seed entities.
+            max_hops (int): Parameter for max hops. (default: 2)
+
+        Returns:
+            List[str]: List of matched items, processed chunks, or evaluation results.
         """
         extracted_facts: List[str] = []
         visited_nodes: Set[str] = set()
@@ -111,6 +132,12 @@ class GraphRAGEngine:
     def global_search(self, query: str) -> List[str]:
         """
         Global Search: Scans macro community summaries to answer thematic/corpus-wide questions.
+
+        Args:
+            query (str): The natural language query or instruction string.
+
+        Returns:
+            List[str]: List of matched items, processed chunks, or evaluation results.
         """
         relevant_summaries = []
         tokens = set(query.lower().split())

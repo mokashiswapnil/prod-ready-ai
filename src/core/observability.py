@@ -29,7 +29,15 @@ from src.config import settings
 class InMemoryTraceRecorder:
     """Real in-memory trace recorder that stores spans, generations, and evaluation scores."""
     def __init__(self, name: str, user_id: str, tenant_id: str, trace_id: Optional[str] = None):
-        """Initializes an in-memory trace recorder to track spans, generations, and eval scores."""
+        """
+        Initializes an in-memory trace recorder to track spans, generations, and eval scores.
+
+        Args:
+            name (str): Parameter for name.
+            user_id (str): Unique identifier of the executing user/principal.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            trace_id (Optional[str]): Optional distributed trace ID for Langfuse telemetry and observability. (default: None)
+        """
         self.id = trace_id or f"trace_{int(time.time()*1000)}"
         self.name = name
         self.user_id = user_id
@@ -39,21 +47,41 @@ class InMemoryTraceRecorder:
         self.scores_record: List[Dict[str, Any]] = []
 
     def span(self, **kwargs):
-        """Records an execution span (e.g. latency, input metadata) in the active trace."""
+        """
+        Records an execution span (e.g. latency, input metadata) in the active trace.
+
+        Args:
+            **kwargs (Any): Parameter for **kwargs.
+        """
         self.spans_record.append(kwargs)
         return self
 
     def generation(self, **kwargs):
-        """Records an LLM generation event with model name, prompt tokens, and output completion."""
+        """
+        Records an LLM generation event with model name, prompt tokens, and output completion.
+
+        Args:
+            **kwargs (Any): Parameter for **kwargs.
+        """
         self.generations_record.append(kwargs)
         return self
 
     def score(self, **kwargs):
-        """Attaches an evaluation score metric (faithfulness, relevancy, latency) to the trace."""
+        """
+        Attaches an evaluation score metric (faithfulness, relevancy, latency) to the trace.
+
+        Args:
+            **kwargs (Any): Parameter for **kwargs.
+        """
         self.scores_record.append(kwargs)
 
     def end(self, **kwargs):
-        """Concludes the trace lifecycle and records completion timestamps."""
+        """
+        Concludes the trace lifecycle and records completion timestamps.
+
+        Args:
+            **kwargs (Any): Parameter for **kwargs.
+        """
         pass
 
 
@@ -65,12 +93,19 @@ class ObservabilityService:
     """Manages traces, spans, and metrics dispatch to Langfuse."""
 
     def __init__(self):
-        """Initializes the observability service with Langfuse configuration."""
+        """
+        Initializes the observability service with Langfuse configuration.
+        """
         self._client: Optional[Any] = None
         self._enabled = settings.LANGFUSE_ENABLED
 
     def get_client(self) -> Optional[Any]:
-        """Returns the active Langfuse client instance if enabled and SDK is installed."""
+        """
+        Returns the active Langfuse client instance if enabled and SDK is installed.
+
+        Returns:
+            Optional[Any]: Instance of `Optional[Any]`.
+        """
         if not self._enabled:
             return None
         if not self._client and Langfuse is not None:
@@ -95,6 +130,14 @@ class ObservabilityService:
     ):
         """
         Initializes a root trace for an incoming request or agent execution lifecycle.
+
+        Args:
+            name (str): Parameter for name.
+            user_id (str): Unique identifier of the executing user/principal.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            session_id (Optional[str]): Parameter for session id. (default: None)
+            tags (Optional[list]): Parameter for tags. (default: None)
+            metadata (Optional[Dict[str, Any]]): Arbitrary metadata dictionary associated with the payload or document. (default: None)
         """
         client = self.get_client()
         if not client:
@@ -123,7 +166,14 @@ class ObservabilityService:
     ):
         """
         Attaches an evaluation or operational score to a trace.
+
         Example: cache_hit=1.0, faithfulness=0.94, latency=28.5ms
+
+        Args:
+            trace_id (str): Optional distributed trace ID for Langfuse telemetry and observability.
+            name (str): Parameter for name.
+            value (float): Parameter for value.
+            comment (Optional[str]): Parameter for comment. (default: None)
         """
         client = self.get_client()
         if not client:
@@ -140,7 +190,9 @@ class ObservabilityService:
             pass
 
     def flush(self):
-        """Forces immediate batch transmission of pending events."""
+        """
+        Forces immediate batch transmission of pending events.
+        """
         if self._client and hasattr(self._client, "flush"):
             try:
                 self._client.flush()
@@ -154,7 +206,11 @@ obs_service = ObservabilityService()
 def observe_span(span_name: str):
     """
     Decorator for wrapping functions in a Langfuse span.
+
     JS/TS Analogy: Method decorator `@Span('span_name')` or Higher-Order Function `withSpan(name, fn)`.
+
+    Args:
+        span_name (str): Parameter for span name.
     """
     def decorator(func: Callable):
         """Decorates the target callable with span timing and exception handling."""

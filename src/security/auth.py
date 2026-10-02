@@ -48,7 +48,15 @@ class AuthenticatedPrincipal(BaseModel):
 def _manual_jwt_encode(payload: dict, secret: str) -> str:
     """
     Encodes and cryptographically signs a JSON payload as an HMAC-SHA256 JWT string.
+
     Provides standard base64url serialization without requiring external C-extensions.
+
+    Args:
+        payload (dict): Arbitrary metadata dictionary associated with the payload or document.
+        secret (str): Cryptographic secret key used for HMAC signing or JWT verification.
+
+    Returns:
+        str: Output string or serialized payload.
     """
     header = {"alg": "HS256", "typ": "JWT"}
     b64_header = base64.urlsafe_b64encode(json.dumps(header).encode()).decode().rstrip("=")
@@ -61,7 +69,18 @@ def _manual_jwt_encode(payload: dict, secret: str) -> str:
 def _manual_jwt_decode(token: str, secret: str) -> dict:
     """
     Decodes an HMAC-SHA256 JWT string and extracts the claims dictionary payload.
+
     Validates token segment formatting and base64url padding.
+
+    Args:
+        token (str): Encoded JWT token string.
+        secret (str): Cryptographic secret key used for HMAC signing or JWT verification.
+
+    Returns:
+        dict: Structured dictionary containing execution metadata or results.
+
+    Raises:
+        ValueError: If an error or invalid state occurs during execution.
     """
     parts = token.split(".")
     if len(parts) != 3:
@@ -72,7 +91,16 @@ def _manual_jwt_decode(token: str, secret: str) -> dict:
 
 
 def create_access_token(data: dict, expires_delta_seconds: Optional[int] = None) -> str:
-    """Helper for generating test or production JWT tokens."""
+    """
+    Helper for generating test or production JWT tokens.
+
+    Args:
+        data (dict): Parameter for data.
+        expires_delta_seconds (Optional[int]): Parameter for expires delta seconds. (default: None)
+
+    Returns:
+        str: Output string or serialized payload.
+    """
     to_encode = data.copy()
     expire = time.time() + (expires_delta_seconds or (settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60))
     to_encode.update({"exp": expire})
@@ -90,7 +118,18 @@ async def get_current_principal(
 ) -> AuthenticatedPrincipal:
     """
     FastAPI dependency validating tenant header and bearer JWT.
+
     Binds the authenticated identity to ContextVars for downstream service consumption.
+
+    Args:
+        x_tenant_id (Optional[str]): Parameter for x tenant id. (default: Header(None, alias='X-Tenant-ID'))
+        credentials (Optional[HTTPAuthorizationCredentials]): Parameter for credentials. (default: Depends(security_scheme))
+
+    Returns:
+        AuthenticatedPrincipal: Instance of `AuthenticatedPrincipal`.
+
+    Raises:
+        HTTPException: If an error or invalid state occurs during execution.
     """
     if not x_tenant_id:
         raise HTTPException(
@@ -167,7 +206,15 @@ async def get_current_principal(
 
 
 def require_roles(allowed_roles: List[str]):
-    """Role-Based Access Control guard."""
+    """
+    Role-Based Access Control guard.
+
+    Args:
+        allowed_roles (List[str]): Parameter for allowed roles.
+
+    Raises:
+        HTTPException: If an error or invalid state occurs during execution.
+    """
     async def role_checker(principal: AuthenticatedPrincipal = Depends(get_current_principal)) -> AuthenticatedPrincipal:
         """Verifies that the authenticated principal has one of the authorized roles; raises 403 otherwise."""
         if principal.role not in allowed_roles:
@@ -184,11 +231,20 @@ async def check_tenant_rate_limit(
 ) -> AuthenticatedPrincipal:
     """
     Step 2: Tenant Rate Limiting & Quotas (RPM & TPM).
-    Checks tenant quota via sliding window in Redis to prevent noisy-neighbor quota exhaustion.
 
+    Checks tenant quota via sliding window in Redis to prevent noisy-neighbor quota exhaustion.
     JS/TS Analogy:
-        Express rate limiter middleware:
-        `app.use(async (req, res, next) => { if (!await rateLimiter.consume(req.tenantId)) res.status(429).json(...) })`
+    Express rate limiter middleware:
+    `app.use(async (req, res, next) => { if (!await rateLimiter.consume(req.tenantId)) res.status(429).json(...) })`
+
+    Args:
+        principal (AuthenticatedPrincipal): Parameter for principal. (default: Depends(get_current_principal))
+
+    Returns:
+        AuthenticatedPrincipal: Instance of `AuthenticatedPrincipal`.
+
+    Raises:
+        HTTPException: If an error or invalid state occurs during execution.
     """
     allowed, details = await redis_manager.check_rate_limit(
         tenant_id=principal.tenant_id,

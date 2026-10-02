@@ -71,9 +71,17 @@ class CDCTombstoneWorker:
     ) -> CDCTombstoneReport:
         """
         Executes an atomic multi-storage purge upon receiving a Change Data Capture (CDC) delete event:
+
         1. Deletes vector embeddings from Qdrant by document and tenant ID.
         2. Purges deduplication content hashes from PostgreSQL to prevent orphaned records.
         3. Invalidates associated Redis semantic cache entries to prevent serving stale answers.
+
+        Args:
+            event (CDCEvent): Parameter for event.
+            trace_id (Optional[str]): Optional distributed trace ID for Langfuse telemetry and observability. (default: None)
+
+        Returns:
+            CDCTombstoneReport: Instance of `CDCTombstoneReport`.
         """
         import time
         start_time = time.time()

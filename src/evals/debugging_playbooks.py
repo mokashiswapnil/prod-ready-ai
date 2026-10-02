@@ -42,7 +42,15 @@ class DebuggingPlaybookRegistry:
     """
     @staticmethod
     def remediate_overconstrained_prompt(system_prompt: str) -> str:
-        """Removes aggressive refusal patterns and injects helpful grounded synthesis instructions."""
+        """
+        Removes aggressive refusal patterns and injects helpful grounded synthesis instructions.
+
+        Args:
+            system_prompt (str): Parameter for system prompt.
+
+        Returns:
+            str: Output string or serialized payload.
+        """
         relaxed = system_prompt.replace(
             "Refuse to answer unless the document explicitly states the exact string",
             "Synthesize an answer using the grounded facts provided, clearly citing the source passages"
@@ -68,7 +76,16 @@ class DebuggingPlaybookRegistry:
     def apply_recency_decay(base_score: float, age_in_days: float, decay_rate: float = 0.005) -> float:
         """
         Applies exponential recency decay to search scores: Score_decayed = Score * exp(-decay_rate * days).
+
         Prevents obsolete documents from outranking newer versions in time-sensitive RAG domains.
+
+        Args:
+            base_score (float): Parameter for base score.
+            age_in_days (float): Parameter for age in days.
+            decay_rate (float): Parameter for decay rate. (default: 0.005)
+
+        Returns:
+            float: Computed numerical metric, similarity score, or count.
         """
         import math
         return base_score * math.exp(-decay_rate * age_in_days)
@@ -95,7 +112,17 @@ class DebuggingPlaybookRegistry:
     ) -> Tuple[str, bool]:
         """
         Executes symmetric swap test to neutralize LLM judge position bias.
+
         Returns (winning_model, is_consistent).
+
+        Args:
+            eval_fn (Any): Parameter for eval fn.
+            query (str): The natural language query or instruction string.
+            response_a (str): Parameter for response a.
+            response_b (str): Parameter for response b.
+
+        Returns:
+            Tuple[str, bool]: True if the execute swap test operation succeeded/evaluated positive, False otherwise.
         """
         # Run comparison in order (A, B)
         winner_order_1 = eval_fn(query, first=response_a, second=response_b)

@@ -30,7 +30,12 @@ class BoundingBox(BaseModel):
 
     @property
     def area(self) -> float:
-        """Computes the 2D surface area of the bounding box for geometric IoU calculations."""
+        """
+        Computes the 2D surface area of the bounding box for geometric IoU calculations.
+
+        Returns:
+            float: Computed numerical metric, similarity score, or count.
+        """
         width = max(0.0, self.x_max - self.x_min)
         height = max(0.0, self.y_max - self.y_min)
         return width * height
@@ -50,7 +55,15 @@ class MultimodalEvaluator:
     def compute_iou(box_predicted: BoundingBox, box_ground_truth: BoundingBox) -> float:
         """
         Calculates Intersection-over-Union (IoU) between predicted and ground-truth bounding boxes.
+
         Score >= 0.5 indicates accurate visual region localization.
+
+        Args:
+            box_predicted (BoundingBox): Parameter for box predicted.
+            box_ground_truth (BoundingBox): Parameter for box ground truth.
+
+        Returns:
+            float: Computed numerical metric, similarity score, or count.
         """
         # Determine intersection rectangle
         inter_x_min = max(box_predicted.x_min, box_ground_truth.x_min)
@@ -75,6 +88,13 @@ class MultimodalEvaluator:
     ) -> float:
         """
         Evaluates exact tabular matrix cell extraction accuracy.
+
+        Args:
+            predicted_cells (List[TabularCellCoordinate]): Parameter for predicted cells.
+            ground_truth_cells (List[TabularCellCoordinate]): Parameter for ground truth cells.
+
+        Returns:
+            float: Computed numerical metric, similarity score, or count.
         """
         if not ground_truth_cells:
             return 1.0

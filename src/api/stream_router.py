@@ -63,7 +63,16 @@ class HITLResumeRequest(BaseModel):
 
 
 def format_sse(event: str, data: Dict[str, Any]) -> str:
-    """Formats payload as a standard SSE wire frame."""
+    """
+    Formats payload as a standard SSE wire frame.
+
+    Args:
+        event (str): Parameter for event.
+        data (Dict[str, Any]): Parameter for data.
+
+    Returns:
+        str: Output string or serialized payload.
+    """
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
@@ -74,9 +83,14 @@ async def stream_agent_execution(
 ):
     """
     Asynchronous Server-Sent Events (SSE) streaming endpoint.
+
     Emits typed event stream envelopes covering the full lifecycle:
     `trace_init`, `status`, `guardrail_notice`, `retrieval_complete`, `tool_call`,
     `hitl_checkpoint`, `token`, `citation_verified`, and `trace_complete`.
+
+    Args:
+        request (AgentStreamRequest): HTTP request object or incoming endpoint payload model.
+        principal (AuthenticatedPrincipal): Parameter for principal. (default: Depends(get_current_principal))
     """
     session_id = request.session_id or f"sess_{uuid.uuid4().hex[:8]}"
     trace_id = f"trace_{uuid.uuid4().hex[:12]}"
@@ -407,6 +421,13 @@ async def resume_hitl_task(
 ):
     """
     Resumes a paused Human-In-The-Loop task with explicit operator sign-off.
+
+    Args:
+        request (HITLResumeRequest): HTTP request object or incoming endpoint payload model.
+        principal (AuthenticatedPrincipal): Parameter for principal. (default: Depends(get_current_principal))
+
+    Raises:
+        HTTPException: If an error or invalid state occurs during execution.
     """
     try:
         updated_state = await state_machine.resume_hitl(

@@ -46,6 +46,13 @@ class EvaluatorOptimizerEngine:
     ) -> OptimizationResult:
         """
         Self-corrects SQL syntax errors by parsing feedback and reforming the query.
+
+        Args:
+            sql_query (str): Parameter for sql query.
+            execution_error (Optional[str]): Parameter for execution error. (default: None)
+
+        Returns:
+            OptimizationResult: Instance of `OptimizationResult`.
         """
         if not execution_error:
             return OptimizationResult(is_valid=True, corrected_payload=sql_query)
@@ -72,10 +79,17 @@ class EvaluatorOptimizerEngine:
     ) -> Tuple[bool, str]:
         """
         Information Sufficiency Gate & Multi-Hop Halting Criteria (Topic 18).
+
         1. Hard circuit breaker: halts if current_step >= max_steps (default=5) to prevent token burn.
         2. Cosine Delta Convergence Check: if consecutive step observations show delta similarity < 0.05,
-           information gain has plateaued.
+        information gain has plateaued.
         3. Factual Sufficiency: checks if observations satisfy the required evidence threshold.
+
+        Args:
+            state (AgentState): The state graph data model maintaining memory, steps, and history.
+
+        Returns:
+            Tuple[bool, str]: True if the check information sufficiency operation succeeded/evaluated positive, False otherwise.
         """
         # 1. Hard boundary circuit breaker (max_steps <= 5)
         if state.current_step >= state.max_steps:

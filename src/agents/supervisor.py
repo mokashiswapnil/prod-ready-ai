@@ -52,7 +52,18 @@ class SupervisorOrchestrator:
     ) -> SupervisorExecutionResponse:
         """
         Executes a supervisor orchestration cycle across specialized agents (SQL, Retrieval, Mutation).
+
         Enforces plan sufficiency gates, loops up to max steps, and triggers HITL interrupts when required.
+
+        Args:
+            prompt (str): The natural language query or instruction string.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            user_id (str): Unique identifier of the executing user/principal.
+            task_id (Optional[str]): Unique identifier for the long-running asynchronous agent workflow. (default: None)
+            trace_id (Optional[str]): Optional distributed trace ID for Langfuse telemetry and observability. (default: None)
+
+        Returns:
+            SupervisorExecutionResponse: Instance of `SupervisorExecutionResponse`.
         """
         # 1. Initialize State
         state = await state_machine.create_state(

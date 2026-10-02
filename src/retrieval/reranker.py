@@ -64,6 +64,13 @@ class ColBERTMaxSimEngine:
     def _compute_token_embeddings(tokens: List[str], dim: int = 128) -> np.ndarray:
         """
         Generates per-token unit-normalized embedding matrix (|tokens| x dim) using EmbeddingService.
+
+        Args:
+            tokens (List[str]): Parameter for tokens.
+            dim (int): Parameter for dim. (default: 128)
+
+        Returns:
+            np.ndarray: Instance of `np.ndarray`.
         """
         return embedding_service.get_token_embeddings(tokens, dim=dim)
 
@@ -74,7 +81,15 @@ class ColBERTMaxSimEngine:
     def compute_maxsim_score(cls, query_text: str, document_text: str) -> float:
         """
         Calculates ColBERT Late-Interaction MaxSim Score:
+
         S(Q, D) = sum_{i in Q} max_{j in D} ( E_{q, i} . E_{d, j}^T )
+
+        Args:
+            query_text (str): The natural language query or instruction string.
+            document_text (str): Parameter for document text.
+
+        Returns:
+            float: Computed numerical metric, similarity score, or count.
         """
         q_tokens = query_text.lower().split()
         d_tokens = document_text.lower().split()
@@ -106,6 +121,7 @@ class CrossEncoderReranker:
     def _get_model(cls):
         """
         Lazily loads and caches the SentenceTransformer CrossEncoder neural model into memory.
+
         Returns None gracefully if model cannot be downloaded or initialized offline.
         """
         if cls._ce_model is None:
@@ -120,6 +136,13 @@ class CrossEncoderReranker:
     def _compute_cross_attention_score(cls, query: str, text: str) -> float:
         """
         Computes joint attention score using real CrossEncoder model (e.g. ms-marco-MiniLM-L-6-v2).
+
+        Args:
+            query (str): The natural language query or instruction string.
+            text (str): Raw textual content to process, parse, or evaluate.
+
+        Returns:
+            float: Computed numerical metric, similarity score, or count.
         """
         model = cls._get_model()
         if model is not None:
@@ -155,8 +178,19 @@ class CrossEncoderReranker:
     ) -> List[RerankedChunk]:
         """
         Two-Stage Reranking Funnel:
+
         1. Evaluates ColBERT MaxSim scores on candidate pool (up to top_k_input=50).
         2. Applies Deep Cross-Attention scoring to select Top-N (default=5).
+
+        Args:
+            query (str): The natural language query or instruction string.
+            candidates (List[SearchCandidate]): Parameter for candidates.
+            top_k (Optional[int]): Maximum number of candidate records or items to retrieve. (default: None)
+            top_k_input (int): Parameter for top k input. (default: 50)
+            top_n_output (Optional[int]): Parameter for top n output. (default: None)
+
+        Returns:
+            List[RerankedChunk]: List of matched items, processed chunks, or evaluation results.
         """
         target_n = top_k or top_n_output or settings.CROSS_ENCODER_TOP_K
         scored_list: List[RerankedChunk] = []

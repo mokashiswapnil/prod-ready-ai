@@ -48,7 +48,18 @@ class AgentStateMachine:
     ) -> AgentState:
         """
         Initializes an execution state envelope for a multi-agent workflow.
+
         Sets step counters, security identifiers, and default planning stages for the agent loop.
+
+        Args:
+            task_id (Optional[str]): Unique identifier for the long-running asynchronous agent workflow.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            user_id (str): Unique identifier of the executing user/principal.
+            original_prompt (str): The natural language query or instruction string.
+            plan (Optional[list]): Sequential list of high-level workflow steps to be executed. (default: None)
+
+        Returns:
+            AgentState: Instance of `AgentState`.
         """
         t_id = task_id or f"task_{uuid.uuid4().hex[:12]}"
         return AgentState(
@@ -72,6 +83,16 @@ class AgentStateMachine:
     ) -> StateMachineResult:
         """
         Executes a planned step or intercepts if the tool is destructive.
+
+        Args:
+            state (AgentState): The state graph data model maintaining memory, steps, and history.
+            worker_role (AgentRole): Target agent role designated to execute the action.
+            thought (str): Internal reasoning / chain-of-thought rationale of the agent.
+            tool_req (Optional[ToolExecutionRequest]): Encapsulated tool execution request with arguments and permissions.
+            trace_id (Optional[str]): Optional distributed trace ID for Langfuse telemetry and observability. (default: None)
+
+        Returns:
+            StateMachineResult: Instance of `StateMachineResult`.
         """
         state.current_step += 1
 
@@ -135,6 +156,17 @@ class AgentStateMachine:
     ) -> AgentState:
         """
         Resumes execution from a saved checkpoint after human review.
+
+        Args:
+            task_id (str): Unique identifier for the long-running asynchronous agent workflow.
+            approved (bool): Boolean flag indicating whether human operator approved the pending action.
+            operator_notes (Optional[str]): Optional human supervisor commentary or rejection rationale. (default: None)
+
+        Returns:
+            AgentState: Instance of `AgentState`.
+
+        Raises:
+            ValueError: If an error or invalid state occurs during execution.
         """
         checkpoint = await redis_manager.get_hitl_checkpoint(task_id)
         if not checkpoint:
@@ -186,11 +218,19 @@ class AgentStateMachine:
     ) -> Tuple[bool, Optional[str]]:
         """
         Step 9: Long-Horizon Async Hand-Off (Prevents 504 Gateway Timeouts).
+
         If an agent workflow exceeds 15 seconds, serializes state to Redis/Postgres and
         returns an HTTP 202 Accepted job_id descriptor for asynchronous polling.
-
         JS/TS Analogy:
-            `if (Date.now() - startTime > 15000) return res.status(202).json({ jobId, status: 'QUEUED' })`
+        `if (Date.now() - startTime > 15000) return res.status(202).json({ jobId, status: 'QUEUED' })`
+
+        Args:
+            state (AgentState): The state graph data model maintaining memory, steps, and history.
+            elapsed_seconds (float): Time elapsed in seconds since the agent execution started.
+            timeout_threshold (float): Maximum duration before asynchronous hand-off is triggered. (default: 15.0)
+
+        Returns:
+            Tuple[bool, Optional[str]]: True if the check long horizon handoff operation succeeded/evaluated positive, False otherwise.
         """
         if elapsed_seconds >= timeout_threshold and not state.is_completed:
             job_id = f"job_async_{state.task_id}"

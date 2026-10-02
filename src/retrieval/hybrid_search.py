@@ -62,7 +62,14 @@ class BM25SparseEngine:
     }
 
     def __init__(self, k1: float = 1.5, b: float = 0.75, storage_path: str = "./data/bm25_index.json"):
-        """Initializes the in-memory BM25 index with Okapi parameters (k1=1.5, b=0.75) and storage path."""
+        """
+        Initializes the in-memory BM25 index with Okapi parameters (k1=1.5, b=0.75) and storage path.
+
+        Args:
+            k1 (float): Parameter for k1. (default: 1.5)
+            b (float): Parameter for b. (default: 0.75)
+            storage_path (str): Filesystem path for persistence or serialization. (default: './data/bm25_index.json')
+        """
         self.k1 = k1
         self.b = b
         self.storage_path = storage_path
@@ -74,7 +81,16 @@ class BM25SparseEngine:
         self.inverted_index: Dict[str, Set[str]] = defaultdict(set)  # term -> set of chunk_ids
 
     def _tokenize(self, text: str, filter_stopwords: bool = False) -> List[str]:
-        """Tokenizes text into lowercase alphanumeric words with optional English stopword filtering."""
+        """
+        Tokenizes text into lowercase alphanumeric words with optional English stopword filtering.
+
+        Args:
+            text (str): Raw textual content to process, parse, or evaluate.
+            filter_stopwords (bool): Whether to strip common English stopwords during tokenization. (default: False)
+
+        Returns:
+            List[str]: List of matched items, processed chunks, or evaluation results.
+        """
         tokens = [t.lower() for t in re.findall(r"\w+", text)]
         if filter_stopwords:
             tokens = [t for t in tokens if t not in self.STOPWORDS and len(t) > 1]
@@ -83,7 +99,13 @@ class BM25SparseEngine:
     def index_document(self, chunk_id: str, text: str, payload: Dict[str, Any]):
         """
         Indexes a document chunk into the inverted postings list.
+
         Updates term frequencies, document frequencies, and rolling average document length.
+
+        Args:
+            chunk_id (str): Unique identifier for the document or chunk entity.
+            text (str): Raw textual content to process, parse, or evaluate.
+            payload (Dict[str, Any]): Arbitrary metadata dictionary associated with the payload or document.
         """
         tokens = self._tokenize(text)
         length = len(tokens)
@@ -105,7 +127,16 @@ class BM25SparseEngine:
     def search(self, query: str, tenant_id: str, limit: int = 20) -> List[Dict[str, Any]]:
         """
         Performs Okapi BM25 scoring across inverted index candidate postings for the given tenant.
+
         Returns top scored chunks with term frequencies and length normalization applied.
+
+        Args:
+            query (str): The natural language query or instruction string.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            limit (int): Maximum number of candidate records or items to retrieve. (default: 20)
+
+        Returns:
+            List[Dict[str, Any]]: Structured dictionary containing execution metadata or results.
         """
         tokens = self._tokenize(query)
         scores: Dict[str, float] = defaultdict(float)
@@ -144,7 +175,12 @@ class BM25SparseEngine:
         ]
 
     def save_index(self, path: Optional[str] = None):
-        """Serializes inverted index postings, vocabulary maps, and document lengths to JSON disk storage."""
+        """
+        Serializes inverted index postings, vocabulary maps, and document lengths to JSON disk storage.
+
+        Args:
+            path (Optional[str]): Filesystem path for persistence or serialization. (default: None)
+        """
         target = path or self.storage_path
         os.makedirs(os.path.dirname(target), exist_ok=True)
         data = {
@@ -159,7 +195,15 @@ class BM25SparseEngine:
             json.dump(data, f)
 
     def load_index(self, path: Optional[str] = None) -> bool:
-        """Loads and deserializes inverted index postings from JSON disk storage into memory."""
+        """
+        Loads and deserializes inverted index postings from JSON disk storage into memory.
+
+        Args:
+            path (Optional[str]): Filesystem path for persistence or serialization. (default: None)
+
+        Returns:
+            bool: True if the load index operation succeeded/evaluated positive, False otherwise.
+        """
         target = path or self.storage_path
         if not os.path.exists(target):
             return False
@@ -187,6 +231,13 @@ class HybridSearchOrchestrator:
     def compute_rrf_score(ranks: List[int], k: int = 60) -> float:
         """
         RRF Equation: Score(d) = sum(1 / (k + rank_i))
+
+        Args:
+            ranks (List[int]): Parameter for ranks.
+            k (int): Maximum number of candidate records or items to retrieve. (default: 60)
+
+        Returns:
+            float: Computed numerical metric, similarity score, or count.
         """
         return sum(1.0 / (k + rank) for rank in ranks)
 
@@ -200,6 +251,15 @@ class HybridSearchOrchestrator:
     ) -> List[SearchCandidate]:
         """
         Executes parallel searches and merges via Reciprocal Rank Fusion.
+
+        Args:
+            query (str): The natural language query or instruction string.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            top_k (int): Maximum number of candidate records or items to retrieve. (default: 10)
+            k_constant (int): Parameter for k constant. (default: settings.RRF_K)
+
+        Returns:
+            List[SearchCandidate]: List of matched items, processed chunks, or evaluation results.
         """
         query_vector = embedding_service.get_embedding(query)
 

@@ -21,7 +21,12 @@ from src.security.auth import get_current_principal, AuthenticatedPrincipal
 
 
 async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
-    """Dependency injecting active async SQLAlchemy session."""
+    """
+    Dependency injecting active async SQLAlchemy session.
+
+    Returns:
+        AsyncGenerator[AsyncSession, None]: Instance of `AsyncGenerator[AsyncSession, None]`.
+    """
     async with db_manager.session_factory() as session:
         yield session
 
@@ -29,5 +34,13 @@ async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
 def get_authenticated_user(
     principal: AuthenticatedPrincipal = Depends(get_current_principal)
 ) -> AuthenticatedPrincipal:
-    """Dependency providing verified multi-tenant principal."""
+    """
+    Dependency providing verified multi-tenant principal.
+
+    Args:
+        principal (AuthenticatedPrincipal): Parameter for principal. (default: Depends(get_current_principal))
+
+    Returns:
+        AuthenticatedPrincipal: Instance of `AuthenticatedPrincipal`.
+    """
     return principal

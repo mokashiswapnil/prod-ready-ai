@@ -60,9 +60,9 @@ prod-ready-ai/
 │   │   └── billing_signature.py       # Step 11: HMAC-SHA256 Webhook & Billing Replay Protection
 │   ├── caching/
 │   │   ├── semantic_cache.py          # Step 3 (Topic 20): Sub-30ms Vector Semantic Cache
-│   │   └── context_compactor.py       # Step 3 (Module 3): Two-Tier Context Compaction : Compact Context
+│   │   └── context_compactor.py       # Step 3 (Module 3): Two-Tier Context Compaction & Summarization
 │   ├── retrieval/
-│   │   ├── contextual.py              # Step 4 (Topic 11): splitting documents into chunks and adding useful context
+│   │   ├── contextual.py              # Step 4 (Topic 11): Document Type Chunking & 50-Token Context Headers
 │   │   ├── hyde_raptor.py             # Step 4 (Topic 12): HyDE & RAPTOR Hierarchical Trees
 │   │   ├── hybrid_search.py           # Step 4 (Module 4): Qdrant Dense + BM25 Sparse with RRF (k=60)
 │   │   ├── graph_rag.py               # Step 4 (Topic 10): NetworkX GraphRAG Dual-Mode Search
@@ -99,6 +99,27 @@ prod-ready-ai/
 └── tests/
     └── test_suite.py                  # Comprehensive End-to-End Test & Verification Suite
 ```
+
+---
+
+## 📚 Complete Function & Method (`def`) Reference
+
+A comprehensive, function-by-function (`def`) technical reference for all **183 functions and methods** across every module in the project is documented in [`docs/FUNCTIONS_REFERENCE.md`](docs/FUNCTIONS_REFERENCE.md).
+
+| Architectural Category | Modules | Defs Documented | Key Capabilities |
+| :--- | :--- | :---: | :--- |
+| **Core Infrastructure** | `config.py`, `database.py`, `redis_client.py`, `vector_store.py`, `embeddings.py`, `llm.py`, `observability.py`, `main.py` | 58 | Async connection pooling, dual-tier caching, Qdrant payload filters, Langfuse spans |
+| **Security & Auth** | `auth.py`, `billing_signature.py`, `context.py`, `sanitizer.py` | 15 | JWT token verification, RBAC guards, HMAC webhook signatures, PII masking |
+| **Caching & Compaction** | `semantic_cache.py`, `context_compactor.py` | 5 | Sub-30ms exact Redis + vector similarity cache, LLM context window compaction |
+| **Retrieval & Search** | `contextual.py`, `hyde_raptor.py`, `hybrid_search.py`, `graph_rag.py`, `acl_filter.py`, `reranker.py`, `router.py`, `long_context.py`, `pipeline.py` | 37 | HyDE, RAPTOR hierarchical trees, ColBERT MaxSim, BM25 Okapi, GraphRAG |
+| **CRAG & Active Recovery** | `grader.py`, `recovery.py` | 5 | Document grading, conflict resolution with timestamp recency, web fallback |
+| **Autonomous Multi-Agent**| `optimizer.py`, `state_machine.py`, `supervisor.py`, `tool_gateway.py`, `workers.py` | 25 | ReAct loop, HITL checkpoint pause/resume, SQL self-correction, tool gating |
+| **Guardrails & Canary** | `canary.py`, `nli_egress.py` | 5 | Boot embedding drift check, atomic NLI claim decomposition & citation check |
+| **Data Ops & Ingestion** | `blue_green.py`, `dedup.py`, `ingestion_pipeline.py`, `tombstoning.py` | 7 | SHA-256 deduplication, zero-downtime blue/green alias swap, CDC tombstones |
+| **CI/CD Evals & Runbooks**| `ci_eval_gate.py`, `debugging_playbooks.py`, `multimodal_eval.py` | 13 | Recall@K, Precision@K, MRR, nDCG@K, RAG triad scores, multimodal IoU |
+| **FastAPI API Routers** | `billing_router.py`, `dependencies.py`, `eval_router.py`, `stream_router.py` | 11 | SSE token streaming, signed webhooks, evaluation triggers |
+
+> 📖 **Browse the Full Guide**: View detailed parameters, return types, raises, and code references in [`docs/FUNCTIONS_REFERENCE.md`](docs/FUNCTIONS_REFERENCE.md).
 
 ---
 

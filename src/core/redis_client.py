@@ -32,39 +32,87 @@ from src.config import settings
 class InMemoryRedisFallback:
     """In-memory cache fallback for isolated local unit tests or offline environments."""
     def __init__(self):
-        """Initializes empty dictionary structures for key-value, lists, and sorted sets."""
+        """
+        Initializes empty dictionary structures for key-value, lists, and sorted sets.
+        """
         self._data: Dict[str, str] = {}
         self._lists: Dict[str, List[str]] = {}
 
     async def get(self, key: str) -> Optional[str]:
-        """Retrieves a string value by key from the in-memory dictionary."""
+        """
+        Retrieves a string value by key from the in-memory dictionary.
+
+        Args:
+            key (str): Parameter for key.
+
+        Returns:
+            Optional[str]: Output string or serialized payload.
+        """
         return self._data.get(key)
 
     async def set(self, key: str, value: str, ex: Optional[int] = None):
-        """Stores a string value with optional expiration time."""
+        """
+        Stores a string value with optional expiration time.
+
+        Args:
+            key (str): Parameter for key.
+            value (str): Parameter for value.
+            ex (Optional[int]): Parameter for ex. (default: None)
+        """
         self._data[key] = value
 
     async def delete(self, key: str):
-        """Deletes a key from string storage and list collections."""
+        """
+        Deletes a key from string storage and list collections.
+
+        Args:
+            key (str): Parameter for key.
+        """
         self._data.pop(key, None)
         self._lists.pop(key, None)
 
     async def rpush(self, key: str, value: str) -> int:
-        """Pushes an element to the right tail of the list stored at key."""
+        """
+        Pushes an element to the right tail of the list stored at key.
+
+        Args:
+            key (str): Parameter for key.
+            value (str): Parameter for value.
+
+        Returns:
+            int: Computed numerical metric, similarity score, or count.
+        """
         if key not in self._lists:
             self._lists[key] = []
         self._lists[key].append(value)
         return len(self._lists[key])
 
     async def lrange(self, key: str, start: int, end: int) -> List[str]:
-        """Returns the specified slice range of elements in the list stored at key."""
+        """
+        Returns the specified slice range of elements in the list stored at key.
+
+        Args:
+            key (str): Parameter for key.
+            start (int): Parameter for start.
+            end (int): Parameter for end.
+
+        Returns:
+            List[str]: List of matched items, processed chunks, or evaluation results.
+        """
         items = self._lists.get(key, [])
         if end == -1:
             return items[start:]
         return items[start:end + 1]
 
     async def ltrim(self, key: str, start: int, end: int):
-        """Trims an existing list so that it will contain only the specified range of elements."""
+        """
+        Trims an existing list so that it will contain only the specified range of elements.
+
+        Args:
+            key (str): Parameter for key.
+            start (int): Parameter for start.
+            end (int): Parameter for end.
+        """
         items = self._lists.get(key, [])
         if not items:
             return
@@ -77,7 +125,16 @@ class InMemoryRedisFallback:
 
     # Sorted set emulation for sliding-window rate limiting
     async def zadd(self, key: str, mapping: Dict[str, float]) -> int:
-        """Adds all specified members with the specified scores to the sorted set stored at key."""
+        """
+        Adds all specified members with the specified scores to the sorted set stored at key.
+
+        Args:
+            key (str): Parameter for key.
+            mapping (Dict[str, float]): Parameter for mapping.
+
+        Returns:
+            int: Computed numerical metric, similarity score, or count.
+        """
         if not hasattr(self, "_zsets"):
             self._zsets: Dict[str, List[Tuple[str, float]]] = {}
         if key not in self._zsets:
@@ -91,7 +148,17 @@ class InMemoryRedisFallback:
         return added
 
     async def zremrangebyscore(self, key: str, min_score: float, max_score: float) -> int:
-        """Removes all elements in the sorted set stored at key with a score between min and max."""
+        """
+        Removes all elements in the sorted set stored at key with a score between min and max.
+
+        Args:
+            key (str): Parameter for key.
+            min_score (float): Parameter for min score.
+            max_score (float): Parameter for max score.
+
+        Returns:
+            int: Computed numerical metric, similarity score, or count.
+        """
         if not hasattr(self, "_zsets") or key not in self._zsets:
             return 0
         original_len = len(self._zsets[key])
@@ -99,13 +166,27 @@ class InMemoryRedisFallback:
         return original_len - len(self._zsets[key])
 
     async def zcard(self, key: str) -> int:
-        """Returns the sorted set cardinality (number of elements) of the set stored at key."""
+        """
+        Returns the sorted set cardinality (number of elements) of the set stored at key.
+
+        Args:
+            key (str): Parameter for key.
+
+        Returns:
+            int: Computed numerical metric, similarity score, or count.
+        """
         if not hasattr(self, "_zsets") or key not in self._zsets:
             return 0
         return len(self._zsets[key])
 
     async def expire(self, key: str, seconds: int):
-        """Sets a timeout on key after which the key will automatically be deleted."""
+        """
+        Sets a timeout on key after which the key will automatically be deleted.
+
+        Args:
+            key (str): Parameter for key.
+            seconds (int): Parameter for seconds.
+        """
         pass
 
 
@@ -113,14 +194,18 @@ class RedisManager:
     """Production Redis manager handling session buffers, locks, and cache."""
 
     def __init__(self):
-        """Initializes connection state holding connection pool, loop reference, and fallback client."""
+        """
+        Initializes connection state holding connection pool, loop reference, and fallback client.
+        """
         self._pool: Optional[Any] = None
         self._client: Optional[Any] = None
         self._loop: Optional[Any] = None
         self._fallback = InMemoryRedisFallback()
 
     async def connect(self):
-        """Initializes the connection pool on application startup."""
+        """
+        Initializes the connection pool on application startup.
+        """
         try:
             self._loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -140,7 +225,9 @@ class RedisManager:
                 self._client = None
 
     async def close(self):
-        """Graceful shutdown of connection pool."""
+        """
+        Graceful shutdown of connection pool.
+        """
         if self._client and hasattr(self._client, "close"):
             try:
                 await self._client.close()
@@ -156,7 +243,9 @@ class RedisManager:
         self._loop = None
 
     async def ensure_connected(self):
-        """Auto-connects to real Redis if not already connected or if event loop changed."""
+        """
+        Auto-connects to real Redis if not already connected or if event loop changed.
+        """
         try:
             current_loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -167,7 +256,12 @@ class RedisManager:
 
     @property
     def client(self) -> Any:
-        """Returns the active redis.asyncio client connection, or the in-memory fallback for offline testing."""
+        """
+        Returns the active redis.asyncio client connection, or the in-memory fallback for offline testing.
+
+        Returns:
+            Any: Instance of `Any`.
+        """
         try:
             current_loop = asyncio.get_running_loop()
             if self._client and self._loop == current_loop:
@@ -183,7 +277,16 @@ class RedisManager:
     async def append_turn(self, session_id: str, role: str, content: str) -> int:
         """
         Appends a conversation turn to the Redis list.
+
         JS/TS Analogy: `await redis.rpush(`session:${sessionId}:turns`, JSON.stringify({ role, content }))`
+
+        Args:
+            session_id (str): Parameter for session id.
+            role (str): Role-based access control level (e.g., 'admin', 'operator', 'member').
+            content (str): Raw textual content to process, parse, or evaluate.
+
+        Returns:
+            int: Computed numerical metric, similarity score, or count.
         """
         await self.ensure_connected()
         key = f"session:{session_id}:turns"
@@ -191,7 +294,15 @@ class RedisManager:
         return await self.client.rpush(key, payload)
 
     async def get_all_turns(self, session_id: str) -> List[Dict[str, str]]:
-        """Retrieves all conversation turns for the given session."""
+        """
+        Retrieves all conversation turns for the given session.
+
+        Args:
+            session_id (str): Parameter for session id.
+
+        Returns:
+            List[Dict[str, str]]: Structured dictionary containing execution metadata or results.
+        """
         await self.ensure_connected()
         key = f"session:{session_id}:turns"
         raw_items = await self.client.lrange(key, 0, -1)
@@ -200,7 +311,12 @@ class RedisManager:
     async def trim_turns_to_last(self, session_id: str, keep_last_n: int):
         """
         Keeps only the most recent N turns in Redis.
+
         JS/TS Analogy: `await redis.ltrim(`session:${sessionId}:turns`, -keepLastN, -1)`
+
+        Args:
+            session_id (str): Parameter for session id.
+            keep_last_n (int): Parameter for keep last n.
         """
         await self.ensure_connected()
         key = f"session:{session_id}:turns"
@@ -210,20 +326,40 @@ class RedisManager:
     # HITL State Checkpoint Methods (Module 6)
     # ---------------------------------------------------------
     async def save_hitl_checkpoint(self, task_id: str, state_payload: Dict[str, Any], ttl_seconds: int = 86400):
-        """Saves a paused state graph snapshot waiting for human approval."""
+        """
+        Saves a paused state graph snapshot waiting for human approval.
+
+        Args:
+            task_id (str): Unique identifier for the long-running asynchronous agent workflow.
+            state_payload (Dict[str, Any]): Parameter for state payload.
+            ttl_seconds (int): Time-to-live expiration duration in seconds. (default: 86400)
+        """
         await self.ensure_connected()
         key = f"hitl:checkpoint:{task_id}"
         await self.client.set(key, json.dumps(state_payload), ex=ttl_seconds)
 
     async def get_hitl_checkpoint(self, task_id: str) -> Optional[Dict[str, Any]]:
-        """Retrieves a paused HITL checkpoint."""
+        """
+        Retrieves a paused HITL checkpoint.
+
+        Args:
+            task_id (str): Unique identifier for the long-running asynchronous agent workflow.
+
+        Returns:
+            Optional[Dict[str, Any]]: Structured dictionary containing execution metadata or results.
+        """
         await self.ensure_connected()
         key = f"hitl:checkpoint:{task_id}"
         val = await self.client.get(key)
         return json.loads(val) if val else None
 
     async def clear_hitl_checkpoint(self, task_id: str):
-        """Removes a resumed or discarded HITL checkpoint snapshot from Redis."""
+        """
+        Removes a resumed or discarded HITL checkpoint snapshot from Redis.
+
+        Args:
+            task_id (str): Unique identifier for the long-running asynchronous agent workflow.
+        """
         await self.ensure_connected()
         key = f"hitl:checkpoint:{task_id}"
         await self.client.delete(key)
@@ -241,17 +377,27 @@ class RedisManager:
     ) -> Tuple[bool, Dict[str, Any]]:
         """
         Sliding Window Rate Limiter checking RPM and TPM per tenant.
-        Prevents noisy-neighbor quota exhaustion and protects upstream LLM limits.
 
+        Prevents noisy-neighbor quota exhaustion and protects upstream LLM limits.
         JS/TS Analogy:
-            Sliding window log implemented with Redis sorted sets:
-            ```typescript
-            const now = Date.now();
-            await redis.zremrangebyscore(`ratelimit:${tenantId}`, 0, now - windowMs);
-            const currentCount = await redis.zcard(`ratelimit:${tenantId}`);
-            if (currentCount >= maxRequests) return { allowed: false, remaining: 0 };
-            await redis.zadd(`ratelimit:${tenantId}`, now, `${now}:${uuid()}`);
-            ```
+        Sliding window log implemented with Redis sorted sets:
+        ```typescript
+        const now = Date.now();
+        await redis.zremrangebyscore(`ratelimit:${tenantId}`, 0, now - windowMs);
+        const currentCount = await redis.zcard(`ratelimit:${tenantId}`);
+        if (currentCount >= maxRequests) return { allowed: false, remaining: 0 };
+        await redis.zadd(`ratelimit:${tenantId}`, now, `${now}:${uuid()}`);
+        ```
+
+        Args:
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            max_requests (int): Parameter for max requests. (default: 100)
+            window_seconds (int): Parameter for window seconds. (default: 60)
+            estimated_tokens (int): Parameter for estimated tokens. (default: 0)
+            max_tokens_per_window (int): Parameter for max tokens per window. (default: 50000)
+
+        Returns:
+            Tuple[bool, Dict[str, Any]]: True if the check rate limit operation succeeded/evaluated positive, False otherwise.
         """
         await self.ensure_connected()
         import time

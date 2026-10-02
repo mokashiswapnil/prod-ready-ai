@@ -89,7 +89,17 @@ class InformationRetrievalEvaluator:
 
     @staticmethod
     def compute_recall_at_k(retrieved_ids: List[str], relevant_ids: Set[str], k: int = 5) -> float:
-        """Recall@K = |Retrieved_K cap Relevant| / |Relevant|"""
+        """
+        Recall@K = |Retrieved_K cap Relevant| / |Relevant|
+
+        Args:
+            retrieved_ids (List[str]): Parameter for retrieved ids.
+            relevant_ids (Set[str]): Parameter for relevant ids.
+            k (int): Maximum number of candidate records or items to retrieve. (default: 5)
+
+        Returns:
+            float: Computed numerical metric, similarity score, or count.
+        """
         if not relevant_ids:
             return 1.0
         top_k_retrieved = retrieved_ids[:k]
@@ -98,7 +108,17 @@ class InformationRetrievalEvaluator:
 
     @staticmethod
     def compute_precision_at_k(retrieved_ids: List[str], relevant_ids: Set[str], k: int = 5) -> float:
-        """Precision@K = |Retrieved_K cap Relevant| / K"""
+        """
+        Precision@K = |Retrieved_K cap Relevant| / K
+
+        Args:
+            retrieved_ids (List[str]): Parameter for retrieved ids.
+            relevant_ids (Set[str]): Parameter for relevant ids.
+            k (int): Maximum number of candidate records or items to retrieve. (default: 5)
+
+        Returns:
+            float: Computed numerical metric, similarity score, or count.
+        """
         if k <= 0:
             return 0.0
         top_k_retrieved = retrieved_ids[:k]
@@ -107,7 +127,16 @@ class InformationRetrievalEvaluator:
 
     @staticmethod
     def compute_mrr(retrieved_ids: List[str], relevant_ids: Set[str]) -> float:
-        """MRR = 1 / rank of first relevant document."""
+        """
+        MRR = 1 / rank of first relevant document.
+
+        Args:
+            retrieved_ids (List[str]): Parameter for retrieved ids.
+            relevant_ids (Set[str]): Parameter for relevant ids.
+
+        Returns:
+            float: Computed numerical metric, similarity score, or count.
+        """
         if not relevant_ids:
             return 1.0
         for rank, doc_id in enumerate(retrieved_ids, start=1):
@@ -124,7 +153,16 @@ class InformationRetrievalEvaluator:
     ) -> float:
         """
         nDCG@K = DCG@K / IDCG@K
+
         DCG@K = sum_{i=1}^K ( (2^{rel_i} - 1) / log_2(i + 1) )
+
+        Args:
+            retrieved_ids (List[str]): Parameter for retrieved ids.
+            relevance_grades (Dict[str, int]): Parameter for relevance grades.
+            k (int): Maximum number of candidate records or items to retrieve. (default: 5)
+
+        Returns:
+            float: Computed numerical metric, similarity score, or count.
         """
         top_k = retrieved_ids[:k]
 
@@ -156,7 +194,16 @@ class CIEvaluationRunner:
 
     @staticmethod
     def _compute_faithfulness(generated_answer: str, context: List[str]) -> float:
-        """Calculates factual grounding ratio."""
+        """
+        Calculates factual grounding ratio.
+
+        Args:
+            generated_answer (str): Parameter for generated answer.
+            context (List[str]): Retrieved text contexts or reference document passages.
+
+        Returns:
+            float: Computed numerical metric, similarity score, or count.
+        """
         ans_words = set(re.findall(r"\w+", generated_answer.lower()))
         ctx_words = set(re.findall(r"\w+", " ".join(context).lower()))
         if not ans_words:
@@ -166,7 +213,16 @@ class CIEvaluationRunner:
 
     @staticmethod
     def _compute_answer_relevancy(generated_answer: str, query: str) -> float:
-        """Calculates query intent alignment ratio."""
+        """
+        Calculates query intent alignment ratio.
+
+        Args:
+            generated_answer (str): Parameter for generated answer.
+            query (str): The natural language query or instruction string.
+
+        Returns:
+            float: Computed numerical metric, similarity score, or count.
+        """
         stopwords = {"what", "is", "the", "a", "an", "for", "to", "in", "of", "how", "does"}
         q_tokens = [t for t in re.findall(r"\w+", query.lower()) if t not in stopwords]
         ans_tokens = set(re.findall(r"\w+", generated_answer.lower()))
@@ -189,10 +245,19 @@ class CIEvaluationRunner:
     ) -> CIEvaluationGateSummary:
         """
         Executes an automated CI/CD evaluation gate over a Golden Dataset:
+
         1. Runs the end-to-end RAG pipeline across test queries.
         2. Computes Information Retrieval metrics (Recall@K, Precision@K, MRR, nDCG@K).
         3. Measures RAG triad metrics (Faithfulness, Answer Relevancy, Context Recall).
         4. Blocks deployment if aggregate metrics violate production quality thresholds.
+
+        Args:
+            test_cases (List[GoldenTestCase]): Parameter for test cases.
+            pipeline_runner_fn (Any): Parameter for pipeline runner fn.
+            k (int): Maximum number of candidate records or items to retrieve. (default: 5)
+
+        Returns:
+            CIEvaluationGateSummary: Instance of `CIEvaluationGateSummary`.
         """
         scores: List[EvaluationScore] = []
         failure_reasons: List[str] = []

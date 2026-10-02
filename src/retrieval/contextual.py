@@ -46,8 +46,19 @@ class ContextualRetrievalProcessor:
     ) -> str:
         """
         Creates a concise ~50 token header embedding the document's broader narrative.
+
         Executes Anthropic Contextual Retrieval pattern via LLM when requested or available,
         with deterministic template fallback.
+
+        Args:
+            doc_title (str): Parameter for doc title.
+            doc_summary (str): Parameter for doc summary.
+            section_name (str): Parameter for section name. (default: 'General')
+            raw_chunk (Optional[str]): Parameter for raw chunk. (default: None)
+            use_llm (bool): Parameter for use llm. (default: False)
+
+        Returns:
+            str: Output string or serialized payload.
         """
         if use_llm and raw_chunk:
             prompt = (
@@ -81,7 +92,24 @@ class ContextualRetrievalProcessor:
         metadata: Dict[str, Any] = None,
         use_llm: bool = False
     ) -> ContextualChunk:
-        """Enriches raw text with situational context before vector and sparse tokenization."""
+        """
+        Enriches raw text with situational context before vector and sparse tokenization.
+
+        Args:
+            chunk_id (str): Unique identifier for the document or chunk entity.
+            doc_id (str): Unique identifier for the document or chunk entity.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            chunk_index (int): Parameter for chunk index.
+            raw_text (str): Parameter for raw text.
+            doc_title (str): Parameter for doc title.
+            doc_summary (str): Parameter for doc summary.
+            section_name (str): Parameter for section name. (default: 'General')
+            metadata (Dict[str, Any]): Arbitrary metadata dictionary associated with the payload or document. (default: None)
+            use_llm (bool): Parameter for use llm. (default: False)
+
+        Returns:
+            ContextualChunk: Instance of `ContextualChunk`.
+        """
         header = cls.generate_situation_header(
             doc_title=doc_title,
             doc_summary=doc_summary,
@@ -173,10 +201,19 @@ class DocumentTypeClassifier:
     ) -> str:
         """
         Multi-tier classifier:
+
         1. Explicit user metadata (if specified and != 'general' or 'auto')
         2. Filename & extension signatures
         3. Lexical regex patterns on first 3,000 characters
         4. Default to 'general' (processed by Semantic Chunking)
+
+        Args:
+            text (str): Raw textual content to process, parse, or evaluate. (default: '')
+            filename (Optional[str]): Parameter for filename. (default: None)
+            explicit_type (Optional[str]): Parameter for explicit type. (default: None)
+
+        Returns:
+            str: Output string or serialized payload.
         """
         import re
         if explicit_type and explicit_type.strip().lower() not in ["", "general", "auto"]:
@@ -225,7 +262,15 @@ class MultiStrategyChunkingEngine:
 
     @staticmethod
     def _split_sentences(text: str) -> List[str]:
-        """Splits document text into clean sentences."""
+        """
+        Splits document text into clean sentences.
+
+        Args:
+            text (str): Raw textual content to process, parse, or evaluate.
+
+        Returns:
+            List[str]: List of matched items, processed chunks, or evaluation results.
+        """
         import re
         sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', text) if s.strip()]
         return sentences
@@ -240,8 +285,18 @@ class MultiStrategyChunkingEngine:
     ) -> List[Dict[str, Any]]:
         """
         1. Semantic Chunking:
+
         Computes cosine distance between consecutive sentences. When distance exceeds
         threshold, creates a chunk boundary, preserving thematic coherence.
+
+        Args:
+            text (str): Raw textual content to process, parse, or evaluate.
+            doc_id (str): Unique identifier for the document or chunk entity.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            distance_threshold (float): Parameter for distance threshold. (default: 0.35)
+
+        Returns:
+            List[Dict[str, Any]]: Structured dictionary containing execution metadata or results.
         """
         import hashlib
         import numpy as np
@@ -298,8 +353,19 @@ class MultiStrategyChunkingEngine:
     ) -> List[ParentChildChunk]:
         """
         2. Parent-Child / Hierarchical Chunking:
+
         Generates 128-token leaf vectors mapped to 512-token parent context blocks.
         The search targets the leaf vector; generation receives the parent block.
+
+        Args:
+            text (str): Raw textual content to process, parse, or evaluate.
+            doc_id (str): Unique identifier for the document or chunk entity.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            parent_size_tokens (int): Parameter for parent size tokens. (default: 512)
+            leaf_size_tokens (int): Parameter for leaf size tokens. (default: 128)
+
+        Returns:
+            List[ParentChildChunk]: List of matched items, processed chunks, or evaluation results.
         """
         words = text.split()
         parent_words = parent_size_tokens
@@ -339,8 +405,18 @@ class MultiStrategyChunkingEngine:
     ) -> List[SentenceWindowChunk]:
         """
         3. Sentence-Window Retrieval:
+
         Single-sentence vectors with sliding positional window +/- k surrounding sentences.
         Retrieval searches the center sentence; prompt injection receives the surrounding context.
+
+        Args:
+            text (str): Raw textual content to process, parse, or evaluate.
+            doc_id (str): Unique identifier for the document or chunk entity.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            k (int): Maximum number of candidate records or items to retrieve. (default: 2)
+
+        Returns:
+            List[SentenceWindowChunk]: List of matched items, processed chunks, or evaluation results.
         """
         sentences = cls._split_sentences(text)
         results: List[SentenceWindowChunk] = []
@@ -370,10 +446,19 @@ class MultiStrategyChunkingEngine:
     ) -> str:
         """
         Decision Gate: Automatically determines whether to use Parent-Child,
+
         Sentence-Window, or Semantic Chunking based on document structure & genre:
         1. PARENT_CHILD: Structured technical specs, legal contracts, API docs, regulatory compliance, RFCs.
         2. SENTENCE_WINDOW: FAQ knowledge bases, tabular definitions, glossaries, troubleshooting checklists.
         3. SEMANTIC: Narrative articles, blogs, transcripts, post-mortems, general documentation.
+
+        Args:
+            doc_type (str): Parameter for doc type. (default: 'general')
+            text (str): Raw textual content to process, parse, or evaluate. (default: '')
+            filename (Optional[str]): Parameter for filename. (default: None)
+
+        Returns:
+            str: Output string or serialized payload.
         """
         # If doc_type is general/auto, infer from filename or content
         if not doc_type or doc_type.lower() in ["general", "auto"]:
@@ -397,6 +482,16 @@ class MultiStrategyChunkingEngine:
     ) -> List[Dict[str, Any]]:
         """
         Unified dispatch: routes the document through the designated or automatically selected chunking strategy.
+
+        Args:
+            text (str): Raw textual content to process, parse, or evaluate.
+            doc_id (str): Unique identifier for the document or chunk entity.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            doc_type (str): Parameter for doc type. (default: 'general')
+            strategy (Optional[str]): Parameter for strategy. (default: None)
+
+        Returns:
+            List[Dict[str, Any]]: Structured dictionary containing execution metadata or results.
         """
         selected = strategy or cls.select_strategy(doc_type=doc_type, text=text)
         if selected == "PARENT_CHILD":

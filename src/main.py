@@ -37,6 +37,9 @@ from src.api.eval_router import router as eval_router
 async def lifespan(app: FastAPI):
     """
     Manages application startup checks, database connection pools, and graceful shutdown.
+
+    Args:
+        app (FastAPI): Parameter for app.
     """
     print(f"[STARTUP] Starting {settings.APP_NAME} in [{settings.APP_ENV}] mode...")
 
@@ -121,7 +124,9 @@ app.include_router(eval_router)
 
 @app.get("/healthz", tags=["System Health"])
 async def health_check():
-    """Liveness and readiness probe for Kubernetes / load balancers."""
+    """
+    Liveness and readiness probe for Kubernetes / load balancers.
+    """
     return {
         "status": "healthy",
         "app_name": settings.APP_NAME,

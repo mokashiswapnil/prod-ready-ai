@@ -41,10 +41,20 @@ class ContextCompactor:
     ) -> Tuple[str, List[Dict[str, str]]]:
         """
         Evaluates session history. If turns >= WATERMARK_LIMIT:
+
         1. Summarizes oldest turns + prior summary into updated summary memory.
         2. Persists updated summary in PostgreSQL SessionState.
         3. Trims Redis turns buffer to only MAX_RAW_TURNS.
         Returns (current_summary_memory, active_raw_turns).
+
+        Args:
+            session_id (str): Parameter for session id.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            user_id (str): Unique identifier of the executing user/principal.
+            trace_id (str): Optional distributed trace ID for Langfuse telemetry and observability. (default: None)
+
+        Returns:
+            Tuple[str, List[Dict[str, str]]]: Structured dictionary containing execution metadata or results.
         """
         # Fetch turns from Redis
         turns = await redis_manager.get_all_turns(session_id)

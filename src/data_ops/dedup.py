@@ -28,7 +28,17 @@ class ContentDeduplicator:
 
     @staticmethod
     def compute_chunk_hash(tenant_id: str, doc_id: str, chunk_text: str) -> str:
-        """Computes deterministic SHA-256 content digest."""
+        """
+        Computes deterministic SHA-256 content digest.
+
+        Args:
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            doc_id (str): Unique identifier for the document or chunk entity.
+            chunk_text (str): Parameter for chunk text.
+
+        Returns:
+            str: Output string or serialized payload.
+        """
         payload = f"{tenant_id}:{chunk_text.strip()}".encode("utf-8")
         return hashlib.sha256(payload).hexdigest()
 
@@ -41,7 +51,16 @@ class ContentDeduplicator:
     ) -> Tuple[List[Dict[str, Any]], int]:
         """
         Filters out chunks that already exist in PostgreSQL with identical SHA-256 hash.
+
         Returns (new_or_modified_chunks, skipped_count).
+
+        Args:
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            doc_id (str): Unique identifier for the document or chunk entity.
+            chunks (List[Dict[str, Any]]): Parameter for chunks.
+
+        Returns:
+            Tuple[List[Dict[str, Any]], int]: Structured dictionary containing execution metadata or results.
         """
         if not chunks:
             return [], 0
@@ -78,7 +97,14 @@ class ContentDeduplicator:
         doc_id: str,
         new_chunks: List[Dict[str, Any]]
     ):
-        """Persists newly embedded chunk hashes into PostgreSQL."""
+        """
+        Persists newly embedded chunk hashes into PostgreSQL.
+
+        Args:
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            doc_id (str): Unique identifier for the document or chunk entity.
+            new_chunks (List[Dict[str, Any]]): Parameter for new chunks.
+        """
         if not new_chunks:
             return
 

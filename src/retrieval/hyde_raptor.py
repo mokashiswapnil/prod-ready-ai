@@ -54,6 +54,12 @@ class HyDEAndRaptorEngine:
     def expand_acronyms(cls, query: str) -> str:
         """
         Expands ambiguous enterprise acronyms to prevent semantic vocabulary drift.
+
+        Args:
+            query (str): The natural language query or instruction string.
+
+        Returns:
+            str: Output string or serialized payload.
         """
         import re
         tokens = query.split()
@@ -70,7 +76,14 @@ class HyDEAndRaptorEngine:
     def generate_hypothetical_document(cls, query: str) -> str:
         """
         Generates a synthetic hypothetical response passage to optimize dense vector retrieval.
+
         Invokes real LLM inference with automated semantic fallback.
+
+        Args:
+            query (str): The natural language query or instruction string.
+
+        Returns:
+            str: Output string or serialized payload.
         """
         expanded = cls.expand_acronyms(query)
 
@@ -110,10 +123,18 @@ class HyDEAndRaptorEngine:
     ) -> Dict[int, List[RaptorNode]]:
         """
         Recursively clusters chunks using real semantic vector embeddings and generates
+
         hierarchical summary nodes across multiple hierarchy levels (ICLR 2024 RAPTOR specification).
         Level 0: Raw Leaf Chunks
         Level 1: Semantic Cluster Summaries (Agglomerative / KMeans clustering)
         Level 2: Global Root Corpus Overview
+
+        Args:
+            leaf_chunks (List[Dict[str, Any]]): Parameter for leaf chunks.
+            cluster_size (int): Parameter for cluster size. (default: 3)
+
+        Returns:
+            Dict[int, List[RaptorNode]]: Structured dictionary containing execution metadata or results.
         """
         tree: Dict[int, List[RaptorNode]] = {0: [], 1: [], 2: []}
 

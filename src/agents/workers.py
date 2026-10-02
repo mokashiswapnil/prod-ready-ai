@@ -58,7 +58,15 @@ class DeleteResourceInput(BaseModel):
 # Tool Handlers
 # -------------------------------------------------------------
 async def sql_query_tool_handler(args: SQLQueryInput) -> Dict[str, Any]:
-    """Safe read-only SQL execution scoped by tenant_id against live database."""
+    """
+    Safe read-only SQL execution scoped by tenant_id against live database.
+
+    Args:
+        args (SQLQueryInput): Parameter for args.
+
+    Returns:
+        Dict[str, Any]: Structured dictionary containing execution metadata or results.
+    """
     rows = []
     try:
         async with db_manager.session_factory() as session:
@@ -85,7 +93,15 @@ async def sql_query_tool_handler(args: SQLQueryInput) -> Dict[str, Any]:
 
 
 async def rag_search_tool_handler(args: RAGSearchInput) -> Dict[str, Any]:
-    """Knowledge base search tool handler."""
+    """
+    Knowledge base search tool handler.
+
+    Args:
+        args (RAGSearchInput): Parameter for args.
+
+    Returns:
+        Dict[str, Any]: Structured dictionary containing execution metadata or results.
+    """
     retrieval_res = await retrieval_pipeline.retrieve(
         query=args.query,
         tenant_id=args.tenant_id or "default_tenant",
@@ -100,7 +116,15 @@ async def rag_search_tool_handler(args: RAGSearchInput) -> Dict[str, Any]:
 
 
 async def delete_resource_tool_handler(args: DeleteResourceInput) -> Dict[str, Any]:
-    """Destructive operation: removes a resource (Requires HITL approval)."""
+    """
+    Destructive operation: removes a resource (Requires HITL approval).
+
+    Args:
+        args (DeleteResourceInput): Parameter for args.
+
+    Returns:
+        Dict[str, Any]: Structured dictionary containing execution metadata or results.
+    """
     return {
         "status": "deleted",
         "tenant_id": args.tenant_id,
@@ -143,29 +167,53 @@ class BaseWorker:
     """Base worker with private scratchpad context."""
 
     def __init__(self, role: AgentRole):
-        """Initializes worker with a specific agent role and empty scratchpad."""
+        """
+        Initializes worker with a specific agent role and empty scratchpad.
+
+        Args:
+            role (AgentRole): Role-based access control level (e.g., 'admin', 'operator', 'member').
+        """
         self.role = role
         self.scratchpad: List[str] = []
 
     def record_step(self, thought: str, action: str, result: str):
-        """Appends a Thought-Action-Observation step to the agent's private scratchpad."""
+        """
+        Appends a Thought-Action-Observation step to the agent's private scratchpad.
+
+        Args:
+            thought (str): Internal reasoning / chain-of-thought rationale of the agent.
+            action (str): Parameter for action.
+            result (str): Parameter for result.
+        """
         self.scratchpad.append(f"Thought: {thought}\nAction: {action}\nObservation: {result}")
 
     def clear_scratchpad(self):
-        """Clears the worker scratchpad history before starting a new sub-task."""
+        """
+        Clears the worker scratchpad history before starting a new sub-task.
+        """
         self.scratchpad = []
 
 
 class SQLWorker(BaseWorker):
     """Specialized worker agent that formulates and executes safe read-only SQL queries against relational data."""
     def __init__(self):
-        """Initializes the SQLWorker specialized in database analytics and session state querying."""
+        """
+        Initializes the SQLWorker specialized in database analytics and session state querying.
+        """
         super().__init__(AgentRole.SQL_WORKER)
 
     async def execute_task(self, prompt: str, tenant_id: str) -> str:
         """
         Executes a targeted SQL query against relational storage using the tool gateway.
+
         Records observations in its local scratchpad and returns a formatted summary.
+
+        Args:
+            prompt (str): The natural language query or instruction string.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+
+        Returns:
+            str: Output string or serialized payload.
         """
         # Formulate safe query
         tool_req = ToolExecutionRequest(
@@ -180,12 +228,21 @@ class SQLWorker(BaseWorker):
 class RAGWorker(BaseWorker):
     """Specialized worker agent executing knowledge base searches across dense vectors, BM25, and GraphRAG."""
     def __init__(self):
-        """Initializes the RAGWorker specialized in hybrid vector, BM25, and knowledge graph retrieval."""
+        """
+        Initializes the RAGWorker specialized in hybrid vector, BM25, and knowledge graph retrieval.
+        """
         super().__init__(AgentRole.RAG_WORKER)
 
     async def execute_task(self, query: str, tenant_id: str) -> str:
         """
         Executes knowledge retrieval via search_knowledge_base tool, synthesizing passages and graph facts.
+
+        Args:
+            query (str): The natural language query or instruction string.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+
+        Returns:
+            str: Output string or serialized payload.
         """
         tool_req = ToolExecutionRequest(
             tool_name="search_knowledge_base",
@@ -201,11 +258,21 @@ class RAGWorker(BaseWorker):
 class ActionWorker(BaseWorker):
     """Specialized worker agent managing resource lifecycle changes and staging destructive actions for HITL review."""
     def __init__(self):
-        """Initializes the ActionWorker specialized in mutating resources and handling destructive tools."""
+        """
+        Initializes the ActionWorker specialized in mutating resources and handling destructive tools.
+        """
         super().__init__(AgentRole.ACTION_WORKER)
 
     def prepare_destructive_action(self, resource_id: str) -> ToolExecutionRequest:
-        """Prepares a destructive tool call that requires HITL approval."""
+        """
+        Prepares a destructive tool call that requires HITL approval.
+
+        Args:
+            resource_id (str): Parameter for resource id.
+
+        Returns:
+            ToolExecutionRequest: Instance of `ToolExecutionRequest`.
+        """
         return ToolExecutionRequest(
             tool_name="delete_tenant_resource",
             arguments={"resource_id": resource_id, "resource_type": "session_cache"},

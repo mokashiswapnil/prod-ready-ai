@@ -34,7 +34,15 @@ class EmbeddingCanaryCheck:
     def _cosine_similarity(vec_a: List[float], vec_b: List[float]) -> float:
         """
         Computes the cosine similarity between two vector embeddings: (a · b) / (||a|| * ||b||).
+
         Used to measure semantic drift between the startup canary vector and reference baseline.
+
+        Args:
+            vec_a (List[float]): Dense float embedding vector array.
+            vec_b (List[float]): Dense float embedding vector array.
+
+        Returns:
+            float: Computed numerical metric, similarity score, or count.
         """
         a = np.array(vec_a)
         b = np.array(vec_b)
@@ -44,6 +52,12 @@ class EmbeddingCanaryCheck:
     def verify_boot_canary(cls) -> bool:
         """
         Executes embedding canary validation. Raises RuntimeError if drift is detected.
+
+        Returns:
+            bool: True if the verify boot canary operation succeeded/evaluated positive, False otherwise.
+
+        Raises:
+            RuntimeError: If an error or invalid state occurs during execution.
         """
         # Baseline golden fingerprint computed at index creation time
         baseline_fingerprint = embedding_service.get_embedding(CANARY_REFERENCE_TEXT)

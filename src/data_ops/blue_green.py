@@ -44,6 +44,13 @@ class BlueGreenIndexManager:
     async def run_canary_validation(cls, target_collection: str, tenant_id: str) -> bool:
         """
         Executes canary queries against the newly indexed Green collection before promoting to live traffic.
+
+        Args:
+            target_collection (str): Parameter for target collection.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+
+        Returns:
+            bool: True if the run canary validation operation succeeded/evaluated positive, False otherwise.
         """
         if not vector_store.client:
             return True
@@ -73,8 +80,18 @@ class BlueGreenIndexManager:
     ) -> BlueGreenSwapReport:
         """
         Performs the complete Blue/Green lifecycle:
+
         1. Canary health check on Green collection.
         2. Atomic alias swap: delete alias from Blue -> create alias to Green.
+
+        Args:
+            alias_name (str): Name of the vector collection or alias index. (default: settings.QDRANT_COLLECTION_NAME)
+            blue_name (str): Parameter for blue name. (default: 'kb_v1_blue')
+            green_name (str): Parameter for green name. (default: 'kb_v2_green')
+            tenant_id (str): Unique multi-tenant isolation identifier. (default: 'default_tenant')
+
+        Returns:
+            BlueGreenSwapReport: Instance of `BlueGreenSwapReport`.
         """
         if not vector_store.client:
             await vector_store.connect()

@@ -85,10 +85,17 @@ class BatchIRMetricsResponse(BaseModel):
 async def compute_ir_metrics(payload: IRMetricsRequest):
     """
     Computes formal Information Retrieval (IR) metrics on a retrieved document ranking:
+
     - **Recall@K**: Proportion of ground-truth relevant documents retrieved in top-K.
     - **Precision@K**: Proportion of top-K retrieved documents that are relevant.
     - **Mean Reciprocal Rank (MRR)**: Reciprocal of the rank position of the first relevant document.
     - **nDCG@K**: Normalized Discounted Cumulative Gain factoring in graded relevance and logarithmic position discounting.
+
+    Args:
+        payload (IRMetricsRequest): Arbitrary metadata dictionary associated with the payload or document.
+
+    Raises:
+        HTTPException: If an error or invalid state occurs during execution.
     """
     try:
         relevant_set = set(payload.relevant_doc_ids)
@@ -137,7 +144,14 @@ async def compute_ir_metrics(payload: IRMetricsRequest):
 async def compute_batch_ir_metrics(payload: BatchIRMetricsRequest):
     """
     Evaluates an entire batch of query retrieval rankings and returns aggregate means
+
     for Recall@K, Precision@K, MRR, and nDCG@K.
+
+    Args:
+        payload (BatchIRMetricsRequest): Arbitrary metadata dictionary associated with the payload or document.
+
+    Raises:
+        HTTPException: If an error or invalid state occurs during execution.
     """
     if not payload.queries:
         raise HTTPException(
@@ -209,8 +223,12 @@ async def compute_batch_ir_metrics(payload: BatchIRMetricsRequest):
 async def run_ci_gate(custom_golden_set: Optional[List[GoldenTestCase]] = None):
     """
     Executes the automated CI/CD evaluation gate measuring both:
+
     1. IR Metrics: Mean Recall@K, Mean Precision@K, Mean MRR, Mean nDCG@K.
     2. Generation Quality: Faithfulness (>=0.92) & Answer Relevancy (>=0.88).
+
+    Args:
+        custom_golden_set (Optional[List[GoldenTestCase]]): Parameter for custom golden set. (default: None)
     """
     runner = CIEvaluationRunner()
     result = await runner.evaluate_suite(golden_dataset=custom_golden_set)

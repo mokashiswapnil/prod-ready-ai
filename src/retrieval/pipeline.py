@@ -49,11 +49,24 @@ class AdvancedRetrievalPipeline:
     ) -> RetrievalResult:
         """
         Executes end-to-end multi-stage information retrieval:
+
         1. HyDE hypothetical document generation for query formulation.
         2. Reciprocal Rank Fusion (RRF) over dense vector + BM25 sparse search.
         3. Dual-stage Access Control List (ACL) permission security filtering.
         4. Cross-Encoder neural reranking with score normalization.
         5. GraphRAG blast-radius entity exploration and factual extraction.
+
+        Args:
+            query (str): The natural language query or instruction string.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            user_id (str): Unique identifier of the executing user/principal.
+            user_role (str): Parameter for user role. (default: 'member')
+            use_hyde (bool): Parameter for use hyde. (default: True)
+            entities (Optional[List[str]]): Parameter for entities. (default: None)
+            trace_id (Optional[str]): Optional distributed trace ID for Langfuse telemetry and observability. (default: None)
+
+        Returns:
+            RetrievalResult: Instance of `RetrievalResult`.
         """
         start_time = time.time()
 

@@ -43,6 +43,13 @@ class SemanticCacheManager:
     def compute_embedding(text: str, dim: Optional[int] = None) -> List[float]:
         """
         Computes real semantic dense embedding using EmbeddingService.
+
+        Args:
+            text (str): Raw textual content to process, parse, or evaluate.
+            dim (Optional[int]): Parameter for dim. (default: None)
+
+        Returns:
+            List[float]: List of matched items, processed chunks, or evaluation results.
         """
         return embedding_service.get_embedding(text)
 
@@ -58,12 +65,21 @@ class SemanticCacheManager:
     ) -> SemanticCacheHit:
         """
         Searches the cache for semantically equivalent queries within the same tenant.
-        Threshold >= 0.96 ensures only virtually identical semantic intents trigger a cache hit.
 
+        Threshold >= 0.96 ensures only virtually identical semantic intents trigger a cache hit.
         Architectural Rule (Step 3):
         Enforce caching ONLY for static/tenant policy queries. Strictly bypass caching for dynamic,
         user-specific, or permission-sensitive requests (e.g. personal records, live ACL queries,
         or real-time account balances) to eliminate stale metadata leaks.
+
+        Args:
+            query (str): The natural language query or instruction string.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            trace_id (Optional[str]): Optional distributed trace ID for Langfuse telemetry and observability. (default: None)
+            is_user_specific (bool): Parameter for is user specific. (default: False)
+
+        Returns:
+            SemanticCacheHit: Instance of `SemanticCacheHit`.
         """
         start_time = time.time()
 
@@ -137,7 +153,14 @@ class SemanticCacheManager:
     async def _check_redis_exact(self, query_hash: str) -> Optional[Dict[str, Any]]:
         """
         Performs sub-millisecond Tier-1 exact key lookup in Redis using the query SHA-256 hash.
+
         Bypasses vector embedding computation entirely on cache hits.
+
+        Args:
+            query_hash (str): Parameter for query hash.
+
+        Returns:
+            Optional[Dict[str, Any]]: Structured dictionary containing execution metadata or results.
         """
         try:
             key = f"cache:exact:{query_hash}"
@@ -156,7 +179,15 @@ class SemanticCacheManager:
         tenant_id: str,
         ttl_seconds: int = 86400
     ):
-        """Stores new query response pair into both Redis exact key and Qdrant cache index."""
+        """
+        Stores new query response pair into both Redis exact key and Qdrant cache index.
+
+        Args:
+            query (str): The natural language query or instruction string.
+            response (str): LLM generated response or API output payload.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            ttl_seconds (int): Time-to-live expiration duration in seconds. (default: 86400)
+        """
         import json
         query_hash = hashlib.sha256(f"{tenant_id}:{query.strip().lower()}".encode("utf-8")).hexdigest()
         payload = {"query": query, "response": response, "tenant_id": tenant_id}

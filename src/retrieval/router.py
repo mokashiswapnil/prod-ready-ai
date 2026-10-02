@@ -82,6 +82,12 @@ class DynamicQueryRouter:
     def classify_intent(cls, query: str) -> IntentClassificationResult:
         """
         Classifies incoming query intent using deterministic pattern recognizers and semantic heuristics.
+
+        Args:
+            query (str): The natural language query or instruction string.
+
+        Returns:
+            IntentClassificationResult: Computed numerical metric, similarity score, or count.
         """
         q_lower = query.lower()
 
@@ -141,6 +147,16 @@ class DynamicQueryRouter:
     ) -> Dict[str, Any]:
         """
         Executes the routed query against the designated backend and normalizes response payload.
+
+        Args:
+            query (str): The natural language query or instruction string.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            user_id (str): Unique identifier of the executing user/principal.
+            user_role (str): Parameter for user role. (default: 'member')
+            trace_id (Optional[str]): Optional distributed trace ID for Langfuse telemetry and observability. (default: None)
+
+        Returns:
+            Dict[str, Any]: Structured dictionary containing execution metadata or results.
         """
         classification = cls.classify_intent(query)
         intent = classification.intent

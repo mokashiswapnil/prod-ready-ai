@@ -82,7 +82,15 @@ class NLIEgressGuardrail:
 
     @staticmethod
     def _decompose_into_claims(text: str) -> List[str]:
-        """Splits composite generated text into atomic, testable propositional claims."""
+        """
+        Splits composite generated text into atomic, testable propositional claims.
+
+        Args:
+            text (str): Raw textual content to process, parse, or evaluate.
+
+        Returns:
+            List[str]: List of matched items, processed chunks, or evaluation results.
+        """
         sentences = [s.strip() for s in text.replace("\n", " ").split(".") if len(s.strip()) > 10]
         return sentences
 
@@ -94,7 +102,15 @@ class NLIEgressGuardrail:
     ) -> AtomicClaimVerdict:
         """
         Calculates P(Entailment), P(Neutral), P(Contradiction) across candidate passages.
+
         In production, executes a fine-tuned DeBERTa-v3-large NLI classifier.
+
+        Args:
+            claim (str): Parameter for claim.
+            retrieved_docs (List[Dict[str, Any]]): Parameter for retrieved docs.
+
+        Returns:
+            AtomicClaimVerdict: Structured dictionary containing execution metadata or results.
         """
         claim_lower = claim.lower()
         c_words = [w for w in re.findall(r"\w+", claim_lower) if len(w) > 3]
@@ -191,10 +207,20 @@ class NLIEgressGuardrail:
     ) -> NLIGuardrailReport:
         """
         Executes egress guardrail evaluation over the LLM output:
+
         1. Decomposes response into discrete factual atomic claims.
         2. Computes Natural Language Inference (NLI) probability triplets [Entailment, Contradiction, Neutral].
         3. Appends verifiable citations (`[Doc_X]`) for entailed claims.
         4. Calculates hallucination score and blocks ungrounded output from exiting the API boundary.
+
+        Args:
+            generated_response (str): Parameter for generated response.
+            retrieved_context (List[str]): Parameter for retrieved context.
+            doc_metadata (Optional[List[Dict[str, Any]]]): Arbitrary metadata dictionary associated with the payload or document. (default: None)
+            trace_id (Optional[str]): Optional distributed trace ID for Langfuse telemetry and observability. (default: None)
+
+        Returns:
+            NLIGuardrailReport: Instance of `NLIGuardrailReport`.
         """
         # Prepare structured doc items
         doc_items = []

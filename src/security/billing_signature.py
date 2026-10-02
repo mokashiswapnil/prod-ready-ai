@@ -36,13 +36,30 @@ class BillingSignatureVerifier:
 
     @staticmethod
     def sign_payload(payload: bytes, secret: str) -> str:
-        """Generates a hexadecimal HMAC-SHA256 signature."""
+        """
+        Generates a hexadecimal HMAC-SHA256 signature.
+
+        Args:
+            payload (bytes): Arbitrary metadata dictionary associated with the payload or document.
+            secret (str): Cryptographic secret key used for HMAC signing or JWT verification.
+
+        Returns:
+            str: Output string or serialized payload.
+        """
         return hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
 
     @classmethod
     def verify_raw_hmac(cls, payload: bytes, signature: str, secret: str) -> bool:
         """
         Constant-time HMAC-SHA256 signature verification preventing timing side-channel attacks.
+
+        Args:
+            payload (bytes): Arbitrary metadata dictionary associated with the payload or document.
+            signature (str): Parameter for signature.
+            secret (str): Cryptographic secret key used for HMAC signing or JWT verification.
+
+        Returns:
+            bool: True if the verify raw hmac operation succeeded/evaluated positive, False otherwise.
         """
         if not signature or not secret:
             return False
@@ -59,7 +76,17 @@ class BillingSignatureVerifier:
     ) -> BillingVerificationResult:
         """
         Verifies Stripe-Signature format: `t=<timestamp>,v1=<signature>`.
+
         Enforces timestamp replay attack protection (default 300s window).
+
+        Args:
+            payload (bytes): Arbitrary metadata dictionary associated with the payload or document.
+            signature_header (str): Parameter for signature header.
+            secret (Optional[str]): Cryptographic secret key used for HMAC signing or JWT verification. (default: None)
+            tolerance_seconds (int): Parameter for tolerance seconds. (default: 300)
+
+        Returns:
+            BillingVerificationResult: Instance of `BillingVerificationResult`.
         """
         sec = secret or settings.STRIPE_WEBHOOK_SECRET
         if not signature_header or not sec:
@@ -126,6 +153,14 @@ class BillingSignatureVerifier:
     ) -> BillingVerificationResult:
         """
         Verifies Razorpay X-Razorpay-Signature header against raw webhook payload.
+
+        Args:
+            payload (bytes): Arbitrary metadata dictionary associated with the payload or document.
+            signature (str): Parameter for signature.
+            secret (Optional[str]): Cryptographic secret key used for HMAC signing or JWT verification. (default: None)
+
+        Returns:
+            BillingVerificationResult: Instance of `BillingVerificationResult`.
         """
         sec = secret or settings.RAZORPAY_WEBHOOK_SECRET
         if not signature or not sec:
@@ -153,7 +188,18 @@ class BillingSignatureVerifier:
     ) -> BillingVerificationResult:
         """
         Verifies internal enterprise usage metering / billing payload signature.
+
         Combines payload and timestamp for tamper-proof token usage reporting.
+
+        Args:
+            payload (bytes): Arbitrary metadata dictionary associated with the payload or document.
+            signature (str): Parameter for signature.
+            timestamp (float): Parameter for timestamp.
+            secret (Optional[str]): Cryptographic secret key used for HMAC signing or JWT verification. (default: None)
+            tolerance_seconds (int): Parameter for tolerance seconds. (default: 300)
+
+        Returns:
+            BillingVerificationResult: Instance of `BillingVerificationResult`.
         """
         sec = secret or settings.BILLING_WEBHOOK_SECRET
         if not signature or not sec:

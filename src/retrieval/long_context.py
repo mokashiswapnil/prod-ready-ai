@@ -46,7 +46,15 @@ class LongContextEvaluator:
 
     @staticmethod
     def estimate_token_count(text: str) -> int:
-        """Heuristic token estimator (avg ~4 characters per token in English)."""
+        """
+        Heuristic token estimator (avg ~4 characters per token in English).
+
+        Args:
+            text (str): Raw textual content to process, parse, or evaluate.
+
+        Returns:
+            int: Computed numerical metric, similarity score, or count.
+        """
         return max(1, len(text) // 4)
 
     @classmethod
@@ -58,9 +66,18 @@ class LongContextEvaluator:
     ) -> LongContextDecision:
         """
         Determines whether RAG should be bypassed.
+
         Bypass RAG = True ONLY if:
         1. Query targets a single standalone document (is_multi_doc_corpus = False)
         2. Document size is strictly <= 30k tokens
+
+        Args:
+            document_text (Optional[str]): Parameter for document text. (default: None)
+            is_multi_doc_corpus (bool): Parameter for is multi doc corpus. (default: True)
+            explicit_token_count (Optional[int]): Parameter for explicit token count. (default: None)
+
+        Returns:
+            LongContextDecision: Instance of `LongContextDecision`.
         """
         token_count = explicit_token_count or (cls.estimate_token_count(document_text) if document_text else 0)
 

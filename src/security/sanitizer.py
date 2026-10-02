@@ -55,6 +55,12 @@ class SecuritySanitizer:
     def sanitize_and_validate(cls, raw_input: str) -> SanitizationResult:
         """
         Scans input for security violations and masks PII with deterministic redaction tokens.
+
+        Args:
+            raw_input (str): Parameter for raw input.
+
+        Returns:
+            SanitizationResult: Instance of `SanitizationResult`.
         """
         if not raw_input or not raw_input.strip():
             return SanitizationResult(is_safe=True, sanitized_text="", redactions_applied=[])
@@ -96,7 +102,15 @@ class SecuritySanitizer:
 
     @classmethod
     def validate_sql_input(cls, query_string: str) -> bool:
-        """Checks for dangerous SQL injection patterns in raw agent tool inputs."""
+        """
+        Checks for dangerous SQL injection patterns in raw agent tool inputs.
+
+        Args:
+            query_string (str): Parameter for query string.
+
+        Returns:
+            bool: True if the validate sql input operation succeeded/evaluated positive, False otherwise.
+        """
         for pattern in cls.SQLI_PATTERNS:
             if pattern.search(query_string):
                 return False

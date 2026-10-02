@@ -47,7 +47,15 @@ class CRAGRecoveryEngine:
 
     @staticmethod
     def execute_web_search(query: str) -> List[str]:
-        """Real external web fallback search for empty or low-scoring internal retrieval."""
+        """
+        Real external web fallback search for empty or low-scoring internal retrieval.
+
+        Args:
+            query (str): The natural language query or instruction string.
+
+        Returns:
+            List[str]: List of matched items, processed chunks, or evaluation results.
+        """
         try:
             import httpx
             url = f"https://api.duckduckgo.com/?q={query}&format=json&no_html=1&skip_disambig=1"
@@ -73,14 +81,29 @@ class CRAGRecoveryEngine:
 
     @staticmethod
     def _rewrite_query(query: str) -> str:
-        """Query rewriter for external search."""
+        """
+        Query rewriter for external search.
+
+        Args:
+            query (str): The natural language query or instruction string.
+
+        Returns:
+            str: Output string or serialized payload.
+        """
         return f"detailed technical specification and architecture: {query}"
 
     @classmethod
     def resolve_conflicting_documents(cls, chunks: List[RerankedChunk]) -> Tuple[List[RerankedChunk], int]:
         """
         Detects duplicate or contradictory passages across document versions and resolves
+
         in favor of the latest `updated_at` / `created_at` timestamp.
+
+        Args:
+            chunks (List[RerankedChunk]): Parameter for chunks.
+
+        Returns:
+            Tuple[List[RerankedChunk], int]: List of matched items, processed chunks, or evaluation results.
         """
         if len(chunks) <= 1:
             return chunks, 0
@@ -114,10 +137,19 @@ class CRAGRecoveryEngine:
     ) -> CRAGResult:
         """
         Executes Corrective RAG (CRAG) decision evaluation:
+
         1. Resolves conflicting documents using timestamp recency priority.
         2. Evaluates relevance ratio of retrieved chunks against query.
         3. Routes to CORRECT (use chunks), INCORRECT (trigger query rewrite + live web search fallback),
-           or AMBIGUOUS (combine top internal chunks with supplementary web context).
+        or AMBIGUOUS (combine top internal chunks with supplementary web context).
+
+        Args:
+            query (str): The natural language query or instruction string.
+            chunks (List[RerankedChunk]): Parameter for chunks.
+            trace_id (Optional[str]): Optional distributed trace ID for Langfuse telemetry and observability. (default: None)
+
+        Returns:
+            CRAGResult: Instance of `CRAGResult`.
         """
         # Step 0: Handle Empty Retrieval Mitigation
         if not chunks:

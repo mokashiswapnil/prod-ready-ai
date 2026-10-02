@@ -41,7 +41,18 @@ class DualStageACLGate:
     ) -> List[SearchCandidate]:
         """
         Validates every candidate chunk against live PostgreSQL DocumentACL rules.
+
         Drops any chunk whose doc_id is revoked or missing a matching grant for this user/tenant.
+
+        Args:
+            candidates (List[SearchCandidate]): Parameter for candidates.
+            tenant_id (str): Unique multi-tenant isolation identifier.
+            user_id (str): Unique identifier of the executing user/principal.
+            user_role (str): Parameter for user role. (default: 'member')
+            trace_id (str): Optional distributed trace ID for Langfuse telemetry and observability. (default: None)
+
+        Returns:
+            List[SearchCandidate]: List of matched items, processed chunks, or evaluation results.
         """
         if not candidates:
             return []

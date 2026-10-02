@@ -33,12 +33,25 @@ _request_context: ContextVar[Optional[RequestContext]] = ContextVar("request_con
 
 
 def set_current_context(ctx: RequestContext):
-    """Sets the request-scoped context for the current async execution branch."""
+    """
+    Sets the request-scoped context for the current async execution branch.
+
+    Args:
+        ctx (RequestContext): Parameter for ctx.
+    """
     _request_context.set(ctx)
 
 
 def get_current_context() -> RequestContext:
-    """Retrieves the request-scoped context, throwing an error if accessed outside a request."""
+    """
+    Retrieves the request-scoped context, throwing an error if accessed outside a request.
+
+    Returns:
+        RequestContext: Instance of `RequestContext`.
+
+    Raises:
+        RuntimeError: If an error or invalid state occurs during execution.
+    """
     ctx = _request_context.get()
     if ctx is None:
         raise RuntimeError("No active RequestContext found. Ensure the request passed through Auth middleware.")

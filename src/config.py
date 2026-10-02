@@ -55,7 +55,12 @@ class AppSettings(BaseSettings):
 
     @property
     def async_database_url(self) -> str:
-        """Constructs the asyncpg connection string for SQLAlchemy async engine."""
+        """
+        Constructs the asyncpg connection string for SQLAlchemy async engine.
+
+        Returns:
+            str: Output string or serialized payload.
+        """
         return f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
 
     # Redis Cache & Session
@@ -70,7 +75,11 @@ class AppSettings(BaseSettings):
     def redis_url(self) -> str:
         """
         Constructs the standard Redis connection URI (with authentication if password is configured).
+
         Used by redis.asyncio connection pools for sub-millisecond caching and session state.
+
+        Returns:
+            str: Output string or serialized payload.
         """
         if self.REDIS_PASSWORD:
             return f"redis://:{self.REDIS_PASSWORD}@{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB}"

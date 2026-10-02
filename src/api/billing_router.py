@@ -21,6 +21,13 @@ async def handle_stripe_webhook(
 ):
     """
     Receives Stripe payment/subscription webhooks with cryptographic HMAC signature verification.
+
+    Args:
+        request (Request): HTTP request object or incoming endpoint payload model.
+        stripe_signature (Optional[str]): Parameter for stripe signature. (default: Header(None, alias='Stripe-Signature'))
+
+    Raises:
+        HTTPException: If an error or invalid state occurs during execution.
     """
     if not stripe_signature:
         raise HTTPException(
@@ -70,6 +77,13 @@ async def handle_razorpay_webhook(
 ):
     """
     Receives Razorpay payment webhooks with HMAC-SHA256 signature verification.
+
+    Args:
+        request (Request): HTTP request object or incoming endpoint payload model.
+        x_razorpay_signature (Optional[str]): Parameter for x razorpay signature. (default: Header(None, alias='X-Razorpay-Signature'))
+
+    Raises:
+        HTTPException: If an error or invalid state occurs during execution.
     """
     if not x_razorpay_signature:
         raise HTTPException(
@@ -108,6 +122,14 @@ async def record_usage_meter(
 ):
     """
     Records signed token usage metering metrics for enterprise tenant billing.
+
+    Args:
+        request (Request): HTTP request object or incoming endpoint payload model.
+        x_billing_signature (Optional[str]): Parameter for x billing signature. (default: Header(None, alias='X-Billing-Signature'))
+        x_billing_timestamp (Optional[float]): Parameter for x billing timestamp. (default: Header(None, alias='X-Billing-Timestamp'))
+
+    Raises:
+        HTTPException: If an error or invalid state occurs during execution.
     """
     if not x_billing_signature or x_billing_timestamp is None:
         raise HTTPException(

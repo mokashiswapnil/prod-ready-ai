@@ -18,7 +18,9 @@ class EmbeddingService:
     """Production vector embedding provider with lazy-loading and thread safety."""
 
     def __init__(self):
-        """Initializes the embedding service container with thread-safe double-checked locking."""
+        """
+        Initializes the embedding service container with thread-safe double-checked locking.
+        """
         self._model = None
         self._lock = threading.Lock()
         self._dimension: Optional[int] = None
@@ -26,7 +28,11 @@ class EmbeddingService:
     def _ensure_model_loaded(self):
         """
         Loads the SentenceTransformer neural weights into memory on first request.
+
         Uses double-checked locking to avoid duplicate loading in concurrent multi-threaded environments.
+
+        Raises:
+            RuntimeError: If an error or invalid state occurs during execution.
         """
         if self._model is None:
             with self._lock:
@@ -45,7 +51,12 @@ class EmbeddingService:
 
     @property
     def dimension(self) -> int:
-        """Returns the dense vector dimensionality (e.g., 384 for all-MiniLM-L6-v2) for index allocation."""
+        """
+        Returns the dense vector dimensionality (e.g., 384 for all-MiniLM-L6-v2) for index allocation.
+
+        Returns:
+            int: Computed numerical metric, similarity score, or count.
+        """
         if self._dimension is None:
             try:
                 self._ensure_model_loaded()
@@ -56,6 +67,12 @@ class EmbeddingService:
     def get_embedding(self, text: str) -> List[float]:
         """
         Computes a normalized dense vector embedding for a single text string.
+
+        Args:
+            text (str): Raw textual content to process, parse, or evaluate.
+
+        Returns:
+            List[float]: List of matched items, processed chunks, or evaluation results.
         """
         if not text or not text.strip():
             return [0.0] * self.dimension
@@ -69,6 +86,12 @@ class EmbeddingService:
     def get_embeddings(self, texts: List[str]) -> List[List[float]]:
         """
         Computes normalized dense vector embeddings for a batch of texts.
+
+        Args:
+            texts (List[str]): Parameter for texts.
+
+        Returns:
+            List[List[float]]: List of matched items, processed chunks, or evaluation results.
         """
         if not texts:
             return []
@@ -83,6 +106,13 @@ class EmbeddingService:
     def get_token_embeddings(self, tokens: List[str], dim: Optional[int] = None) -> np.ndarray:
         """
         Computes per-token embedding matrix for ColBERT late-interaction MaxSim scoring.
+
+        Args:
+            tokens (List[str]): Parameter for tokens.
+            dim (Optional[int]): Parameter for dim. (default: None)
+
+        Returns:
+            np.ndarray: Instance of `np.ndarray`.
         """
         if not tokens:
             target_dim = dim or self.dimension
