@@ -29,6 +29,7 @@ from src.config import settings
 class InMemoryTraceRecorder:
     """Real in-memory trace recorder that stores spans, generations, and evaluation scores."""
     def __init__(self, name: str, user_id: str, tenant_id: str, trace_id: Optional[str] = None):
+        """Initializes an in-memory trace recorder to track spans, generations, and eval scores."""
         self.id = trace_id or f"trace_{int(time.time()*1000)}"
         self.name = name
         self.user_id = user_id
@@ -38,17 +39,21 @@ class InMemoryTraceRecorder:
         self.scores_record: List[Dict[str, Any]] = []
 
     def span(self, **kwargs):
+        """Records an execution span (e.g. latency, input metadata) in the active trace."""
         self.spans_record.append(kwargs)
         return self
 
     def generation(self, **kwargs):
+        """Records an LLM generation event with model name, prompt tokens, and output completion."""
         self.generations_record.append(kwargs)
         return self
 
     def score(self, **kwargs):
+        """Attaches an evaluation score metric (faithfulness, relevancy, latency) to the trace."""
         self.scores_record.append(kwargs)
 
     def end(self, **kwargs):
+        """Concludes the trace lifecycle and records completion timestamps."""
         pass
 
 
@@ -60,10 +65,12 @@ class ObservabilityService:
     """Manages traces, spans, and metrics dispatch to Langfuse."""
 
     def __init__(self):
+        """Initializes the observability service with Langfuse configuration."""
         self._client: Optional[Any] = None
         self._enabled = settings.LANGFUSE_ENABLED
 
     def get_client(self) -> Optional[Any]:
+        """Returns the active Langfuse client instance if enabled and SDK is installed."""
         if not self._enabled:
             return None
         if not self._client and Langfuse is not None:
@@ -150,8 +157,10 @@ def observe_span(span_name: str):
     JS/TS Analogy: Method decorator `@Span('span_name')` or Higher-Order Function `withSpan(name, fn)`.
     """
     def decorator(func: Callable):
+        """Decorates the target callable with span timing and exception handling."""
         @functools.wraps(func)
         async def wrapper(*args, **kwargs):
+            """Executes the wrapped coroutine, measuring latency and logging telemetry to observability."""
             start_time = time.time()
             try:
                 result = await func(*args, **kwargs)

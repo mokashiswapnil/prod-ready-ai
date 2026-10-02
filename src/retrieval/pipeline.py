@@ -46,6 +46,14 @@ class AdvancedRetrievalPipeline:
         entities: Optional[List[str]] = None,
         trace_id: Optional[str] = None
     ) -> RetrievalResult:
+        """
+        Executes end-to-end multi-stage information retrieval:
+        1. HyDE hypothetical document generation for query formulation.
+        2. Reciprocal Rank Fusion (RRF) over dense vector + BM25 sparse search.
+        3. Dual-stage Access Control List (ACL) permission security filtering.
+        4. Cross-Encoder neural reranking with score normalization.
+        5. GraphRAG blast-radius entity exploration and factual extraction.
+        """
         start_time = time.time()
 
         # 1. HyDE Query Formulation

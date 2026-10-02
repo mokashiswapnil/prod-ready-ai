@@ -68,6 +68,10 @@ class AppSettings(BaseSettings):
 
     @property
     def redis_url(self) -> str:
+        """
+        Constructs the standard Redis connection URI (with authentication if password is configured).
+        Used by redis.asyncio connection pools for sub-millisecond caching and session state.
+        """
         if self.REDIS_PASSWORD:
             return f"redis://:{self.REDIS_PASSWORD}@{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB}"
         return f"redis://{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB}"

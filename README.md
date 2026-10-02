@@ -60,9 +60,9 @@ prod-ready-ai/
 │   │   └── billing_signature.py       # Step 11: HMAC-SHA256 Webhook & Billing Replay Protection
 │   ├── caching/
 │   │   ├── semantic_cache.py          # Step 3 (Topic 20): Sub-30ms Vector Semantic Cache
-│   │   └── context_compactor.py       # Step 3 (Module 3): Two-Tier Context Compaction
+│   │   └── context_compactor.py       # Step 3 (Module 3): Two-Tier Context Compaction : Compact Context
 │   ├── retrieval/
-│   │   ├── contextual.py              # Step 4 (Topic 11): 50-Token Contextual Situation Headers
+│   │   ├── contextual.py              # Step 4 (Topic 11): splitting documents into chunks and adding useful context
 │   │   ├── hyde_raptor.py             # Step 4 (Topic 12): HyDE & RAPTOR Hierarchical Trees
 │   │   ├── hybrid_search.py           # Step 4 (Module 4): Qdrant Dense + BM25 Sparse with RRF (k=60)
 │   │   ├── graph_rag.py               # Step 4 (Topic 10): NetworkX GraphRAG Dual-Mode Search

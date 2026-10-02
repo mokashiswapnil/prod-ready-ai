@@ -45,6 +45,10 @@ class AuthenticatedPrincipal(BaseModel):
 
 
 def _manual_jwt_encode(payload: dict, secret: str) -> str:
+    """
+    Encodes and cryptographically signs a JSON payload as an HMAC-SHA256 JWT string.
+    Provides standard base64url serialization without requiring external C-extensions.
+    """
     header = {"alg": "HS256", "typ": "JWT"}
     b64_header = base64.urlsafe_b64encode(json.dumps(header).encode()).decode().rstrip("=")
     b64_payload = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
@@ -54,6 +58,10 @@ def _manual_jwt_encode(payload: dict, secret: str) -> str:
 
 
 def _manual_jwt_decode(token: str, secret: str) -> dict:
+    """
+    Decodes an HMAC-SHA256 JWT string and extracts the claims dictionary payload.
+    Validates token segment formatting and base64url padding.
+    """
     parts = token.split(".")
     if len(parts) != 3:
         raise ValueError("Invalid JWT format")
@@ -160,6 +168,7 @@ async def get_current_principal(
 def require_roles(allowed_roles: List[str]):
     """Role-Based Access Control guard."""
     async def role_checker(principal: AuthenticatedPrincipal = Depends(get_current_principal)) -> AuthenticatedPrincipal:
+        """Verifies that the authenticated principal has one of the authorized roles; raises 403 otherwise."""
         if principal.role not in allowed_roles:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

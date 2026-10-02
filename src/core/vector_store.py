@@ -46,6 +46,7 @@ class QdrantVectorStore:
     """Manages collections, hybrid indexing, and single-stage in-graph filtered vector queries in Qdrant."""
 
     def __init__(self):
+        """Initializes the Qdrant vector database container with default collection configuration."""
         self.client: Optional[AsyncQdrantClient] = None
         self.collection_name = settings.QDRANT_COLLECTION_NAME
         self._loop = None

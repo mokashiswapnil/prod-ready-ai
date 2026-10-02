@@ -29,6 +29,7 @@ class BoundingBox(BaseModel):
 
     @property
     def area(self) -> float:
+        """Computes the 2D surface area of the bounding box for geometric IoU calculations."""
         width = max(0.0, self.x_max - self.x_min)
         height = max(0.0, self.y_max - self.y_min)
         return width * height

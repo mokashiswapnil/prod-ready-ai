@@ -32,6 +32,10 @@ class EmbeddingCanaryCheck:
 
     @staticmethod
     def _cosine_similarity(vec_a: List[float], vec_b: List[float]) -> float:
+        """
+        Computes the cosine similarity between two vector embeddings: (a · b) / (||a|| * ||b||).
+        Used to measure semantic drift between the startup canary vector and reference baseline.
+        """
         a = np.array(vec_a)
         b = np.array(vec_b)
         return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b)))

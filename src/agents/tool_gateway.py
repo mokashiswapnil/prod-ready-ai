@@ -38,6 +38,7 @@ class ToolGateway:
     """Production gateway managing tool registry, input validation, and execution safety."""
 
     def __init__(self):
+        """Initializes an empty tool gateway registry for tools and handlers."""
         self._registry: Dict[str, Dict[str, Any]] = {}
 
     def register_tool(
@@ -65,6 +66,7 @@ class ToolGateway:
         }
 
     def get_tool_definitions(self) -> Dict[str, ToolDefinition]:
+        """Returns a dictionary mapping tool names to their serializable JSON schemas."""
         return {k: v["definition"] for k, v in self._registry.items()}
 
     def retrieve_relevant_tools(self, query: str, top_k: int = 3) -> List[ToolDefinition]:
@@ -90,6 +92,7 @@ class ToolGateway:
         return [item[1] for item in scored_tools[:top_k]]
 
     def is_destructive(self, tool_name: str) -> bool:
+        """Checks if a registered tool is marked destructive, requiring Human-In-The-Loop approval."""
         tool_entry = self._registry.get(tool_name)
         return tool_entry["is_destructive"] if tool_entry else False
 

@@ -42,11 +42,13 @@ class GraphRAGEngine:
     """Manages knowledge graph topology, community summaries, and dual-mode retrieval."""
 
     def __init__(self):
+        """Initializes an empty directed NetworkX graph and community summary store."""
         # JS/TS Analogy: `this.graph = new DirectedGraph();`
         self.graph: nx.DiGraph = nx.DiGraph()
         self.community_summaries: Dict[int, str] = {}
 
     def add_entity(self, entity: GraphEntity):
+        """Adds a concept node with typed attributes and description to the knowledge graph."""
         self.graph.add_node(
             entity.name,
             entity_type=entity.entity_type,
@@ -54,6 +56,7 @@ class GraphRAGEngine:
         )
 
     def add_relation(self, rel: GraphRelationship):
+        """Creates a directed edge between entities representing a semantic dependency or relation."""
         self.graph.add_edge(
             rel.source,
             rel.target,

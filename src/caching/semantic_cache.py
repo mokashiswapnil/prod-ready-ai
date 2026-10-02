@@ -134,6 +134,10 @@ class SemanticCacheManager:
         return SemanticCacheHit(is_hit=False, latency_ms=latency)
 
     async def _check_redis_exact(self, query_hash: str) -> Optional[Dict[str, Any]]:
+        """
+        Performs sub-millisecond Tier-1 exact key lookup in Redis using the query SHA-256 hash.
+        Bypasses vector embedding computation entirely on cache hits.
+        """
         try:
             key = f"cache:exact:{query_hash}"
             val = await redis_manager.client.get(key)

@@ -112,10 +112,12 @@ class DatabaseManager:
     """Manages async database connection pools and session lifecycles."""
 
     def __init__(self, db_url: Optional[str] = None):
+        """Initializes the database manager with an async connection URL (PostgreSQL asyncpg or SQLite aiosqlite)."""
         self.db_url = db_url or "sqlite+aiosqlite:///./genai_platform.db"
         self._init_engine(self.db_url)
 
     def _init_engine(self, url: str):
+        """Creates the SQLAlchemy AsyncEngine and sessionmaker pool bound to the connection URL."""
         self.engine: AsyncEngine = create_async_engine(
             url,
             echo=False
@@ -135,6 +137,10 @@ class DatabaseManager:
             pass
 
     async def get_session(self) -> AsyncGenerator[AsyncSession, None]:
+        """
+        Asynchronous context generator yielding an isolated database session.
+        Guarantees rollback on unhandled exceptions and ensures connection closure.
+        """
         async with self.session_factory() as session:
             try:
                 yield session

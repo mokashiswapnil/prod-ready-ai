@@ -51,6 +51,13 @@ class LargeScaleIngestionPipeline:
         documents: List[Dict[str, Any]],
         tenant_id: str
     ) -> IngestionBatchReport:
+        """
+        Executes a high-throughput multi-stage document ingestion batch:
+        1. Classifies document types and selects chunking strategies (Parent-Child, Sentence-Window, Semantic).
+        2. Applies SHA-256 content deduplication against relational metadata to skip unchanged chunks.
+        3. Prepends 50-token contextual situation headers to preserve semantic grounding.
+        4. Writes embeddings in batches to the vector database and records processing telemetry.
+        """
         import time
         start_time = time.time()
 

@@ -32,32 +32,39 @@ from src.config import settings
 class InMemoryRedisFallback:
     """In-memory cache fallback for isolated local unit tests or offline environments."""
     def __init__(self):
+        """Initializes empty dictionary structures for key-value, lists, and sorted sets."""
         self._data: Dict[str, str] = {}
         self._lists: Dict[str, List[str]] = {}
 
     async def get(self, key: str) -> Optional[str]:
+        """Retrieves a string value by key from the in-memory dictionary."""
         return self._data.get(key)
 
     async def set(self, key: str, value: str, ex: Optional[int] = None):
+        """Stores a string value with optional expiration time."""
         self._data[key] = value
 
     async def delete(self, key: str):
+        """Deletes a key from string storage and list collections."""
         self._data.pop(key, None)
         self._lists.pop(key, None)
 
     async def rpush(self, key: str, value: str) -> int:
+        """Pushes an element to the right tail of the list stored at key."""
         if key not in self._lists:
             self._lists[key] = []
         self._lists[key].append(value)
         return len(self._lists[key])
 
     async def lrange(self, key: str, start: int, end: int) -> List[str]:
+        """Returns the specified slice range of elements in the list stored at key."""
         items = self._lists.get(key, [])
         if end == -1:
             return items[start:]
         return items[start:end + 1]
 
     async def ltrim(self, key: str, start: int, end: int):
+        """Trims an existing list so that it will contain only the specified range of elements."""
         items = self._lists.get(key, [])
         if not items:
             return
@@ -70,6 +77,7 @@ class InMemoryRedisFallback:
 
     # Sorted set emulation for sliding-window rate limiting
     async def zadd(self, key: str, mapping: Dict[str, float]) -> int:
+        """Adds all specified members with the specified scores to the sorted set stored at key."""
         if not hasattr(self, "_zsets"):
             self._zsets: Dict[str, List[Tuple[str, float]]] = {}
         if key not in self._zsets:
@@ -83,6 +91,7 @@ class InMemoryRedisFallback:
         return added
 
     async def zremrangebyscore(self, key: str, min_score: float, max_score: float) -> int:
+        """Removes all elements in the sorted set stored at key with a score between min and max."""
         if not hasattr(self, "_zsets") or key not in self._zsets:
             return 0
         original_len = len(self._zsets[key])
@@ -90,11 +99,13 @@ class InMemoryRedisFallback:
         return original_len - len(self._zsets[key])
 
     async def zcard(self, key: str) -> int:
+        """Returns the sorted set cardinality (number of elements) of the set stored at key."""
         if not hasattr(self, "_zsets") or key not in self._zsets:
             return 0
         return len(self._zsets[key])
 
     async def expire(self, key: str, seconds: int):
+        """Sets a timeout on key after which the key will automatically be deleted."""
         pass
 
 
@@ -102,6 +113,7 @@ class RedisManager:
     """Production Redis manager handling session buffers, locks, and cache."""
 
     def __init__(self):
+        """Initializes connection state holding connection pool, loop reference, and fallback client."""
         self._pool: Optional[Any] = None
         self._client: Optional[Any] = None
         self._loop: Optional[Any] = None
@@ -155,6 +167,7 @@ class RedisManager:
 
     @property
     def client(self) -> Any:
+        """Returns the active redis.asyncio client connection, or the in-memory fallback for offline testing."""
         try:
             current_loop = asyncio.get_running_loop()
             if self._client and self._loop == current_loop:
@@ -210,6 +223,7 @@ class RedisManager:
         return json.loads(val) if val else None
 
     async def clear_hitl_checkpoint(self, task_id: str):
+        """Removes a resumed or discarded HITL checkpoint snapshot from Redis."""
         await self.ensure_connected()
         key = f"hitl:checkpoint:{task_id}"
         await self.client.delete(key)

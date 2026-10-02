@@ -45,6 +45,10 @@ class AgentStateMachine:
         original_prompt: str,
         plan: Optional[list] = None
     ) -> AgentState:
+        """
+        Initializes an execution state envelope for a multi-agent workflow.
+        Sets step counters, security identifiers, and default planning stages for the agent loop.
+        """
         t_id = task_id or f"task_{uuid.uuid4().hex[:12]}"
         return AgentState(
             task_id=t_id,

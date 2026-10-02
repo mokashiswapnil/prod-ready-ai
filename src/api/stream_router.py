@@ -89,6 +89,11 @@ async def stream_agent_execution(
     )
 
     async def event_generator() -> AsyncGenerator[str, None]:
+        """
+        Asynchronously streams Server-Sent Events (SSE) representing full RAG execution lifecycle:
+        Trace init, security sanitization, semantic caching, CRAG retrieval, supervisor agent loops,
+        token-by-token generation, NLI attribution citation verification, and final token telemetry.
+        """
         # 1. Trace Initialization Event
         yield format_sse("trace_init", {
             "trace_id": trace_id,
@@ -229,6 +234,7 @@ async def stream_agent_execution(
         SYSTEM_RESERVE = 2000
 
         def estimate_tokens(t: str) -> int:
+            """Estimates token count from raw text using the standard 4-character per token heuristic."""
             return max(1, len(t) // 4)
 
         # Budget-capped context packing

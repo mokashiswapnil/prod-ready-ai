@@ -185,6 +185,13 @@ class NLIEgressGuardrail:
         doc_metadata: Optional[List[Dict[str, Any]]] = None,
         trace_id: Optional[str] = None
     ) -> NLIGuardrailReport:
+        """
+        Executes egress guardrail evaluation over the LLM output:
+        1. Decomposes response into discrete factual atomic claims.
+        2. Computes Natural Language Inference (NLI) probability triplets [Entailment, Contradiction, Neutral].
+        3. Appends verifiable citations (`[Doc_X]`) for entailed claims.
+        4. Calculates hallucination score and blocks ungrounded output from exiting the API boundary.
+        """
         # Prepare structured doc items
         doc_items = []
         if doc_metadata:

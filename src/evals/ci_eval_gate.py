@@ -183,6 +183,13 @@ class CIEvaluationRunner:
         pipeline_runner_fn,
         k: int = 5
     ) -> CIEvaluationGateSummary:
+        """
+        Executes an automated CI/CD evaluation gate over a Golden Dataset:
+        1. Runs the end-to-end RAG pipeline across test queries.
+        2. Computes Information Retrieval metrics (Recall@K, Precision@K, MRR, nDCG@K).
+        3. Measures RAG triad metrics (Faithfulness, Answer Relevancy, Context Recall).
+        4. Blocks deployment if aggregate metrics violate production quality thresholds.
+        """
         scores: List[EvaluationScore] = []
         failure_reasons: List[str] = []
 

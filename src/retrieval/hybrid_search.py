@@ -61,6 +61,7 @@ class BM25SparseEngine:
     }
 
     def __init__(self, k1: float = 1.5, b: float = 0.75, storage_path: str = "./data/bm25_index.json"):
+        """Initializes the in-memory BM25 index with Okapi parameters (k1=1.5, b=0.75) and storage path."""
         self.k1 = k1
         self.b = b
         self.storage_path = storage_path
@@ -72,12 +73,17 @@ class BM25SparseEngine:
         self.inverted_index: Dict[str, Set[str]] = defaultdict(set)  # term -> set of chunk_ids
 
     def _tokenize(self, text: str, filter_stopwords: bool = False) -> List[str]:
+        """Tokenizes text into lowercase alphanumeric words with optional English stopword filtering."""
         tokens = [t.lower() for t in re.findall(r"\w+", text)]
         if filter_stopwords:
             tokens = [t for t in tokens if t not in self.STOPWORDS and len(t) > 1]
         return tokens
 
     def index_document(self, chunk_id: str, text: str, payload: Dict[str, Any]):
+        """
+        Indexes a document chunk into the inverted postings list.
+        Updates term frequencies, document frequencies, and rolling average document length.
+        """
         tokens = self._tokenize(text)
         length = len(tokens)
         self.corpus[chunk_id] = payload
@@ -96,6 +102,10 @@ class BM25SparseEngine:
             self.inverted_index[t].add(chunk_id)
 
     def search(self, query: str, tenant_id: str, limit: int = 20) -> List[Dict[str, Any]]:
+        """
+        Performs Okapi BM25 scoring across inverted index candidate postings for the given tenant.
+        Returns top scored chunks with term frequencies and length normalization applied.
+        """
         tokens = self._tokenize(query)
         scores: Dict[str, float] = defaultdict(float)
         n_docs = max(len(self.corpus), 1)
@@ -133,6 +143,7 @@ class BM25SparseEngine:
         ]
 
     def save_index(self, path: Optional[str] = None):
+        """Serializes inverted index postings, vocabulary maps, and document lengths to JSON disk storage."""
         target = path or self.storage_path
         os.makedirs(os.path.dirname(target), exist_ok=True)
         data = {
@@ -147,6 +158,7 @@ class BM25SparseEngine:
             json.dump(data, f)
 
     def load_index(self, path: Optional[str] = None) -> bool:
+        """Loads and deserializes inverted index postings from JSON disk storage into memory."""
         target = path or self.storage_path
         if not os.path.exists(target):
             return False

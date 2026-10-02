@@ -103,6 +103,10 @@ class CrossEncoderReranker:
 
     @classmethod
     def _get_model(cls):
+        """
+        Lazily loads and caches the SentenceTransformer CrossEncoder neural model into memory.
+        Returns None gracefully if model cannot be downloaded or initialized offline.
+        """
         if cls._ce_model is None:
             try:
                 from sentence_transformers import CrossEncoder

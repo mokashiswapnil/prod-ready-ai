@@ -66,6 +66,10 @@ class DebuggingPlaybookRegistry:
     """
     @staticmethod
     def apply_recency_decay(base_score: float, age_in_days: float, decay_rate: float = 0.005) -> float:
+        """
+        Applies exponential recency decay to search scores: Score_decayed = Score * exp(-decay_rate * days).
+        Prevents obsolete documents from outranking newer versions in time-sensitive RAG domains.
+        """
         import math
         return base_score * math.exp(-decay_rate * age_in_days)
 

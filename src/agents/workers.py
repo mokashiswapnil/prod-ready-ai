@@ -140,21 +140,29 @@ class BaseWorker:
     """Base worker with private scratchpad context."""
 
     def __init__(self, role: AgentRole):
+        """Initializes worker with a specific agent role and empty scratchpad."""
         self.role = role
         self.scratchpad: List[str] = []
 
     def record_step(self, thought: str, action: str, result: str):
+        """Appends a Thought-Action-Observation step to the agent's private scratchpad."""
         self.scratchpad.append(f"Thought: {thought}\nAction: {action}\nObservation: {result}")
 
     def clear_scratchpad(self):
+        """Clears the worker scratchpad history before starting a new sub-task."""
         self.scratchpad = []
 
 
 class SQLWorker(BaseWorker):
     def __init__(self):
+        """Initializes the SQLWorker specialized in database analytics and session state querying."""
         super().__init__(AgentRole.SQL_WORKER)
 
     async def execute_task(self, prompt: str, tenant_id: str) -> str:
+        """
+        Executes a targeted SQL query against relational storage using the tool gateway.
+        Records observations in its local scratchpad and returns a formatted summary.
+        """
         # Formulate safe query
         tool_req = ToolExecutionRequest(
             tool_name="sql_database_query",
@@ -167,9 +175,13 @@ class SQLWorker(BaseWorker):
 
 class RAGWorker(BaseWorker):
     def __init__(self):
+        """Initializes the RAGWorker specialized in hybrid vector, BM25, and knowledge graph retrieval."""
         super().__init__(AgentRole.RAG_WORKER)
 
     async def execute_task(self, query: str, tenant_id: str) -> str:
+        """
+        Executes knowledge retrieval via search_knowledge_base tool, synthesizing passages and graph facts.
+        """
         tool_req = ToolExecutionRequest(
             tool_name="search_knowledge_base",
             arguments={"query": query, "tenant_id": tenant_id}
@@ -183,6 +195,7 @@ class RAGWorker(BaseWorker):
 
 class ActionWorker(BaseWorker):
     def __init__(self):
+        """Initializes the ActionWorker specialized in mutating resources and handling destructive tools."""
         super().__init__(AgentRole.ACTION_WORKER)
 
     def prepare_destructive_action(self, resource_id: str) -> ToolExecutionRequest:

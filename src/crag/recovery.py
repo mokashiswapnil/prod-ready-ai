@@ -110,6 +110,13 @@ class CRAGRecoveryEngine:
         chunks: List[RerankedChunk],
         trace_id: Optional[str] = None
     ) -> CRAGResult:
+        """
+        Executes Corrective RAG (CRAG) decision evaluation:
+        1. Resolves conflicting documents using timestamp recency priority.
+        2. Evaluates relevance ratio of retrieved chunks against query.
+        3. Routes to CORRECT (use chunks), INCORRECT (trigger query rewrite + live web search fallback),
+           or AMBIGUOUS (combine top internal chunks with supplementary web context).
+        """
         # Step 0: Handle Empty Retrieval Mitigation
         if not chunks:
             rewritten = cls._rewrite_query(query)

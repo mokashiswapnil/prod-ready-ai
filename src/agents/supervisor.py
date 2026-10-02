@@ -49,6 +49,10 @@ class SupervisorOrchestrator:
         task_id: Optional[str] = None,
         trace_id: Optional[str] = None
     ) -> SupervisorExecutionResponse:
+        """
+        Executes a supervisor orchestration cycle across specialized agents (SQL, Retrieval, Mutation).
+        Enforces plan sufficiency gates, loops up to max steps, and triggers HITL interrupts when required.
+        """
         # 1. Initialize State
         state = await state_machine.create_state(
             task_id=task_id,

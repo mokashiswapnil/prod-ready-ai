@@ -18,11 +18,16 @@ class EmbeddingService:
     """Production vector embedding provider with lazy-loading and thread safety."""
 
     def __init__(self):
+        """Initializes the embedding service container with thread-safe double-checked locking."""
         self._model = None
         self._lock = threading.Lock()
         self._dimension: Optional[int] = None
 
     def _ensure_model_loaded(self):
+        """
+        Loads the SentenceTransformer neural weights into memory on first request.
+        Uses double-checked locking to avoid duplicate loading in concurrent multi-threaded environments.
+        """
         if self._model is None:
             with self._lock:
                 if self._model is None:
@@ -40,6 +45,7 @@ class EmbeddingService:
 
     @property
     def dimension(self) -> int:
+        """Returns the dense vector dimensionality (e.g., 384 for all-MiniLM-L6-v2) for index allocation."""
         if self._dimension is None:
             try:
                 self._ensure_model_loaded()
