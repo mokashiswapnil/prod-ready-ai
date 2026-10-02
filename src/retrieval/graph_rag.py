@@ -25,12 +25,14 @@ from pydantic import BaseModel
 
 
 class GraphEntity(BaseModel):
+    """Knowledge graph concept node representing a service, database, team, or domain entity."""
     name: str
     entity_type: str
     description: str
 
 
 class GraphRelationship(BaseModel):
+    """Directed knowledge graph edge representing semantic dependency or interaction between entities."""
     source: str
     target: str
     relation_type: str

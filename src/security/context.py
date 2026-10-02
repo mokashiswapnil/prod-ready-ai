@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 
 class RequestContext(BaseModel):
+    """ContextVar model propagating tenant ID, user ID, role, and trace IDs across async coroutines."""
     tenant_id: str
     user_id: str
     user_role: str = "member"

@@ -47,6 +47,7 @@ router = APIRouter(prefix="/v1/agent", tags=["Agent Streaming & Execution"])
 
 
 class AgentStreamRequest(BaseModel):
+    """Client request payload initiating a Server-Sent Events (SSE) streaming RAG conversation."""
     prompt: str = Field(description="User query or command")
     session_id: Optional[str] = Field(default=None, description="Multi-turn conversation session ID")
     document_text: Optional[str] = Field(default=None, description="Optional attached document for long-context evaluation")
@@ -55,6 +56,7 @@ class AgentStreamRequest(BaseModel):
 
 
 class HITLResumeRequest(BaseModel):
+    """Payload submitted by human reviewers to approve or reject a paused destructive agent action."""
     task_id: str
     approved: bool
     operator_notes: Optional[str] = None

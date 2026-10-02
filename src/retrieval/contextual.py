@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 
 class ContextualChunk(BaseModel):
+    """Enriched document chunk containing raw text, prepended situation header, and composite text."""
     chunk_id: str
     doc_id: str
     tenant_id: str

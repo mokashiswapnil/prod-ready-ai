@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 
 class SanitizationResult(BaseModel):
+    """Result of ingress security evaluation containing sanitized text, redactions list, and safety flag."""
     is_safe: bool
     sanitized_text: str
     redactions_applied: List[str] = Field(default_factory=list)

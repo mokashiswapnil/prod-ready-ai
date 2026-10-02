@@ -35,17 +35,20 @@ from sqlalchemy import select
 # Tool Input Schemas
 # -------------------------------------------------------------
 class SQLQueryInput(BaseModel):
+    """Input parameters for structured relational SQL query execution."""
     query: str
     tenant_id: Optional[str] = None  # Injected securely by ToolGateway
 
 
 class RAGSearchInput(BaseModel):
+    """Input parameters for hybrid semantic vector and knowledge graph retrieval."""
     query: str
     entities: Optional[List[str]] = None
     tenant_id: Optional[str] = None
 
 
 class DeleteResourceInput(BaseModel):
+    """Input parameters for destructive resource mutations requiring HITL review."""
     resource_id: str
     resource_type: str = "session_cache"
     tenant_id: Optional[str] = None
@@ -154,6 +157,7 @@ class BaseWorker:
 
 
 class SQLWorker(BaseWorker):
+    """Specialized worker agent that formulates and executes safe read-only SQL queries against relational data."""
     def __init__(self):
         """Initializes the SQLWorker specialized in database analytics and session state querying."""
         super().__init__(AgentRole.SQL_WORKER)
@@ -174,6 +178,7 @@ class SQLWorker(BaseWorker):
 
 
 class RAGWorker(BaseWorker):
+    """Specialized worker agent executing knowledge base searches across dense vectors, BM25, and GraphRAG."""
     def __init__(self):
         """Initializes the RAGWorker specialized in hybrid vector, BM25, and knowledge graph retrieval."""
         super().__init__(AgentRole.RAG_WORKER)
@@ -194,6 +199,7 @@ class RAGWorker(BaseWorker):
 
 
 class ActionWorker(BaseWorker):
+    """Specialized worker agent managing resource lifecycle changes and staging destructive actions for HITL review."""
     def __init__(self):
         """Initializes the ActionWorker specialized in mutating resources and handling destructive tools."""
         super().__init__(AgentRole.ACTION_WORKER)

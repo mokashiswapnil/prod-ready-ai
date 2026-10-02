@@ -28,6 +28,7 @@ from src.agents.contracts import AgentState
 
 
 class OptimizationResult(BaseModel):
+    """Result of evaluator-optimizer self-correction loop returning validated or repaired syntax."""
     is_valid: bool
     corrected_payload: Optional[str] = None
     feedback_notes: str = ""

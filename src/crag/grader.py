@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 
 class ChunkRelevanceGrade(BaseModel):
+    """Evaluation verdict scoring the factual relevance and key facts extracted from a retrieved chunk."""
     chunk_id: str
     is_relevant: bool = Field(description="True if chunk contains factual signal addressing the query")
     confidence: float = Field(description="Confidence score [0.0 - 1.0]")

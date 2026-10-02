@@ -28,6 +28,7 @@ from src.core.embeddings import embedding_service
 
 
 class SemanticCacheHit(BaseModel):
+    """Result envelope indicating whether a query matched the exact or vector semantic cache."""
     is_hit: bool
     matched_query: Optional[str] = None
     cached_response: Optional[str] = None

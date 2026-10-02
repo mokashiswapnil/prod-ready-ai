@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 
 class BoundingBox(BaseModel):
+    """2D spatial bounding box coordinates for multimodal document visual localization."""
     x_min: float
     y_min: float
     x_max: float
@@ -36,6 +37,7 @@ class BoundingBox(BaseModel):
 
 
 class TabularCellCoordinate(BaseModel):
+    """Structured matrix coordinate representing extracted table cells for alignment evaluation."""
     row_idx: int
     col_idx: int
     cell_value: str

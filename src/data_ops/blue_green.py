@@ -28,6 +28,7 @@ from src.core.vector_store import vector_store
 
 
 class BlueGreenSwapReport(BaseModel):
+    """Audit report recording the outcome of an atomic blue/green vector collection alias swap."""
     old_active_collection: str
     new_active_collection: str
     alias_name: str

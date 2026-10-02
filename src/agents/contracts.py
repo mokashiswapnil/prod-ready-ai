@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 
 class AgentRole(str, Enum):
+    """Enumeration of specialized agent roles in the multi-agent supervisor collective."""
     SUPERVISOR = "SUPERVISOR"
     SQL_WORKER = "SQL_WORKER"
     RAG_WORKER = "RAG_WORKER"
@@ -27,6 +28,7 @@ class AgentRole(str, Enum):
 
 
 class ToolDefinition(BaseModel):
+    """Metadata schema defining a registered tool, parameters, and safety flags."""
     name: str
     description: str
     parameters_schema: Dict[str, Any]
@@ -35,6 +37,7 @@ class ToolDefinition(BaseModel):
 
 
 class ToolExecutionRequest(BaseModel):
+    """Payload representing a tool invocation request, including idempotency key and arguments."""
     tool_name: str
     arguments: Dict[str, Any]
     is_destructive: bool = False
@@ -42,6 +45,7 @@ class ToolExecutionRequest(BaseModel):
 
 
 class ToolExecutionResponse(BaseModel):
+    """Standard execution envelope returning success status, result data, latency, or errors."""
     success: bool
     tool_name: str
     result: Any = None
@@ -51,12 +55,14 @@ class ToolExecutionResponse(BaseModel):
 
 
 class HITLStatus(str, Enum):
+    """Lifecycle states for Human-In-The-Loop review requests."""
     PENDING = "PENDING"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
 
 
 class AgentStep(BaseModel):
+    """Discrete Thought-Action-Observation execution step within an agent's trajectory."""
     step_number: int
     worker_role: AgentRole
     thought: str
@@ -66,6 +72,7 @@ class AgentStep(BaseModel):
 
 
 class AgentState(BaseModel):
+    """Complete execution state of an agent task, tracking history, plans, and HITL status."""
     task_id: str
     tenant_id: str
     user_id: str

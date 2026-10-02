@@ -26,11 +26,13 @@ from pydantic import BaseModel, Field
 
 
 class ContextStrategy(str, Enum):
+    """Execution strategy determining whether to stuff whole document or invoke hybrid RAG."""
     FULL_CONTEXT_STUFFING = "FULL_CONTEXT_STUFFING"  # Single bounded document < 30k tokens
     HYBRID_RAG_PIPELINE = "HYBRID_RAG_PIPELINE"      # Multi-document or > 30k tokens
 
 
 class LongContextDecision(BaseModel):
+    """Decision envelope indicating whether to bypass RAG based on token volume and doc count."""
     strategy: ContextStrategy
     bypass_rag: bool
     estimated_token_count: int

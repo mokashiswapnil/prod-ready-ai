@@ -44,6 +44,7 @@ from src.retrieval.hybrid_search import SearchCandidate
 
 
 class RerankedChunk(BaseModel):
+    """Document passage scored and sorted by cross-encoder joint attention or ColBERT MaxSim."""
     chunk_id: str
     doc_id: str
     text: str

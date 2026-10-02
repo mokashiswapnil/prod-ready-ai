@@ -38,6 +38,7 @@ security_scheme = HTTPBearer(auto_error=False)
 
 
 class AuthenticatedPrincipal(BaseModel):
+    """Verified user identity extracted from cryptographically authenticated JWT bearer tokens."""
     user_id: str
     tenant_id: str
     email: EmailStr

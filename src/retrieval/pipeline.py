@@ -25,6 +25,7 @@ from src.core.observability import obs_service
 
 
 class RetrievalResult(BaseModel):
+    """Consolidated retrieval result holding reranked passages, graph facts, and telemetry."""
     query: str
     chunks: List[RerankedChunk]
     graph_facts: List[str]

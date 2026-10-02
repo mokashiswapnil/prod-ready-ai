@@ -30,6 +30,7 @@ from src.core.observability import obs_service
 
 
 class SupervisorExecutionResponse(BaseModel):
+    """Response returned by the supervisor orchestrator detailing task status, answer, and state."""
     task_id: str
     status: str  # "COMPLETED", "PAUSED_FOR_HITL", "ERROR"
     final_response: Optional[str] = None

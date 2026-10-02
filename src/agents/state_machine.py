@@ -28,6 +28,7 @@ from src.core.observability import obs_service
 
 
 class StateMachineResult(BaseModel):
+    """Result of state transition check indicating whether to proceed or pause for human approval."""
     state: AgentState
     requires_human_approval: bool = False
     approval_prompt: Optional[str] = None

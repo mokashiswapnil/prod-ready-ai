@@ -18,6 +18,7 @@ from src.core.llm import llm_service
 
 
 class RaptorNode(BaseModel):
+    """Hierarchical tree node in RAPTOR holding leaf text or clustered abstractive summaries."""
     node_id: str
     level: int  # 0 = leaf chunk, 1 = cluster summary, 2 = root summary
     text: str

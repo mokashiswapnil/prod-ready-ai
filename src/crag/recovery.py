@@ -26,12 +26,14 @@ from src.core.observability import obs_service
 
 
 class RecoveryAction(str, Enum):
+    """Categorical routing decision produced by Corrective RAG evaluation."""
     CORRECT = "CORRECT"        # High confidence internal context -> Refine and Proceed
     AMBIGUOUS = "AMBIGUOUS"    # Partial internal context -> Merge with Web Search fallback
     INCORRECT = "INCORRECT"    # Zero internal relevance -> Discard & Route to Web Search fallback
 
 
 class CRAGResult(BaseModel):
+    """Outcome of CRAG recovery evaluation including refined context, rewritten query, and action."""
     action: RecoveryAction
     refined_context: List[str] = Field(default_factory=list)
     rewritten_query: Optional[str] = None

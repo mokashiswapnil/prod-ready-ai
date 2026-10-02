@@ -33,6 +33,7 @@ from src.core.observability import obs_service
 
 
 class CDCOperation(str):
+    """Enumeration of Change Data Capture operations originating from the database WAL."""
     INSERT = "INSERT"
     UPDATE = "UPDATE"
     DELETE = "DELETE"
@@ -40,6 +41,7 @@ class CDCOperation(str):
 
 
 class CDCEvent(BaseModel):
+    """Change Data Capture event envelope signaling a data mutation or deletion."""
     event_id: str
     operation: str  # INSERT, UPDATE, DELETE, TOMBSTONE
     tenant_id: str
@@ -49,6 +51,7 @@ class CDCEvent(BaseModel):
 
 
 class CDCTombstoneReport(BaseModel):
+    """Execution summary of an atomic tombstone purge across vector, relational, and cache tiers."""
     event_id: str
     doc_id: str
     vectors_purged: bool

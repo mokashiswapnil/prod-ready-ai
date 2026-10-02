@@ -24,6 +24,7 @@ from src.config import settings
 
 
 class BillingVerificationResult(BaseModel):
+    """Cryptographic verification verdict for incoming payment webhooks and token meter events."""
     is_valid: bool
     provider: str
     error_message: Optional[str] = None

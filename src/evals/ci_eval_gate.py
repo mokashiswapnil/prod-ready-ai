@@ -43,6 +43,7 @@ from src.core.observability import obs_service
 
 
 class IRMetricsResult(BaseModel):
+    """Container holding computed IR ranking metrics (Recall@K, Precision@K, MRR, nDCG@K)."""
     recall_at_k: float = Field(description="Recall@K [0.0 - 1.0]")
     precision_at_k: float = Field(description="Precision@K [0.0 - 1.0]")
     mrr: float = Field(description="Mean Reciprocal Rank [0.0 - 1.0]")
@@ -51,6 +52,7 @@ class IRMetricsResult(BaseModel):
 
 
 class GoldenTestCase(BaseModel):
+    """Ground-truth test case containing query, relevant doc IDs, context, and expected answer."""
     test_id: str
     query: str
     ground_truth_relevant_doc_ids: List[str] = Field(default_factory=list)
@@ -59,6 +61,7 @@ class GoldenTestCase(BaseModel):
 
 
 class EvaluationScore(BaseModel):
+    """Evaluated performance score for a single query test case against CI/CD quality gates."""
     test_id: str
     faithfulness: float
     answer_relevancy: float
@@ -68,6 +71,7 @@ class EvaluationScore(BaseModel):
 
 
 class CIEvaluationGateSummary(BaseModel):
+    """Aggregate CI/CD gate report summarizing mean scores and pass/fail gate status."""
     total_tests: int
     passed_tests: int
     mean_faithfulness: float

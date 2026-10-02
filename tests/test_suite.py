@@ -53,6 +53,10 @@ from src.api.stream_router import stream_agent_execution, AgentStreamRequest
 
 @pytest.mark.asyncio
 async def test_step1_and_step7_canary():
+    """
+    Tests foundational persistence initialization (Postgres, Redis, Qdrant) and validates
+    the startup embedding canary to ensure zero semantic drift before accepting live traffic.
+    """
     print("\n--- [TEST STEP 1 & 7] Configuration & Embedding Canary Verification ---")
     assert settings.APP_NAME == "Enterprise-GenAI-Platform"
     assert settings.VECTOR_DIMENSION in [384, 1536]
@@ -71,6 +75,10 @@ async def test_step1_and_step7_canary():
 
 @pytest.mark.asyncio
 async def test_step2_security_sanitization_and_rbac():
+    """
+    Tests ingress security guardrails including JWT token issuance, multi-pattern PII redaction
+    (emails, SSNs, API keys), and heuristic prompt injection detection.
+    """
     print("\n--- [TEST STEP 2] Ingress Gateway, RBAC & Security Sanitizer ---")
     # 1. JWT Token Creation
     token = create_access_token({"sub": "user_42", "tenant_id": "tenant_alpha", "role": "admin"})
@@ -96,6 +104,10 @@ async def test_step2_security_sanitization_and_rbac():
 
 @pytest.mark.asyncio
 async def test_step3_semantic_cache_and_context_compaction():
+    """
+    Tests sub-30ms two-tier semantic caching: Tier-1 exact Redis key lookups and Tier-2 cosine
+    vector similarity matching against Qdrant for paraphrased queries.
+    """
     print("\n--- [TEST STEP 3] Semantic Caching & Context Compaction ---")
     tenant = "tenant_alpha"
     user = "user_42"
@@ -127,6 +139,10 @@ async def test_step3_semantic_cache_and_context_compaction():
 
 @pytest.mark.asyncio
 async def test_step4_retrieval_topology_and_graphrag():
+    """
+    Tests advanced retrieval topology: Contextual Enrichment, Bitset filtering, ColBERT MaxSim,
+    Long-Context routing, RAPTOR hierarchical clustering, GraphRAG knowledge traversal, and chunking strategies.
+    """
     print("\n--- [TEST STEP 4] Advanced Retrieval, HyDE, RAPTOR, Single-Stage Bitset & GraphRAG ---")
     tenant = "tenant_alpha"
     user = "user_42"
@@ -241,6 +257,10 @@ async def test_step4_retrieval_topology_and_graphrag():
 
 @pytest.mark.asyncio
 async def test_step4_intent_classification_and_dynamic_routing():
+    """
+    Tests zero-shot intent classification and dynamic query dispatch across 4 distinct backends:
+    BM25 (error codes), Structured SQL (aggregations), GraphRAG (dependencies), and Dense Vector RAG.
+    """
     print("\n--- [TEST STEP 4] Intent Classification & Dynamic Query Routing across 4 Backends ---")
     tenant = "tenant_alpha"
     user = "user_42"
@@ -272,6 +292,10 @@ async def test_step4_intent_classification_and_dynamic_routing():
 
 @pytest.mark.asyncio
 async def test_step5_crag_evaluator_and_recovery():
+    """
+    Tests Corrective RAG (CRAG): relevance grading, conflicting document resolution favoring
+    latest timestamp recency, and automated recovery via query rewriting + live web search fallback.
+    """
     print("\n--- [TEST STEP 5] Corrective RAG (CRAG) & Active Recovery ---")
     query = "database connection pooling settings"
     good_text = "PostgreSQL connection pooling is configured with min_size=5 and max_size=20."
@@ -311,6 +335,10 @@ async def test_step5_crag_evaluator_and_recovery():
 
 @pytest.mark.asyncio
 async def test_step6_agents_and_hitl_pause_resume():
+    """
+    Tests Multi-Agent Supervisor workflow: non-destructive execution, destructive tool interception,
+    HITL checkpoint pause/resume via Redis, tool idempotency caching, dynamic tool retrieval, and rate limits.
+    """
     print("\n--- [TEST STEP 6] Multi-Agent Supervisor, Tool Gateway & HITL ---")
     tenant = "tenant_alpha"
     user = "user_42"
@@ -375,6 +403,10 @@ async def test_step6_agents_and_hitl_pause_resume():
 
 @pytest.mark.asyncio
 async def test_step9_groundedness_citations_and_nli():
+    """
+    Tests egress NLI guardrail: evaluates factual claim groundedness, attaches verifiable citation
+    tags, and validates hallucination blocking via contradiction probability scoring.
+    """
     print("\n--- [TEST STEP 9] Groundedness, Citation Attribution & NLI Guardrails ---")
     context = [
         "The platform requires Python 3.11+, FastAPI for ASGI routing, and Redis for distributed caching.",
@@ -409,6 +441,10 @@ async def test_step9_groundedness_citations_and_nli():
 
 @pytest.mark.asyncio
 async def test_step10_data_ops_dedup_and_blue_green_and_cdc():
+    """
+    Tests high-scale Data Operations: SHA-256 batch deduplication, CDC WAL tombstone purges
+    across storage engines, and atomic zero-downtime blue/green collection alias swapping.
+    """
     print("\n--- [TEST STEP 10] Data Ops: SHA-256 Deduplication, Blue/Green & CDC Tombstoning ---")
     test_tenant = f"tenant_{uuid.uuid4().hex[:6]}"
     unique_doc_id = f"doc_sec_{uuid.uuid4().hex[:6]}"
@@ -464,6 +500,10 @@ async def test_step10_data_ops_dedup_and_blue_green_and_cdc():
 
 @pytest.mark.asyncio
 async def test_step11_ci_eval_gate_and_ir_formulas():
+    """
+    Tests automated CI/CD evaluation gates: exact mathematical IR metrics (Recall@K, Precision@K,
+    MRR, nDCG@K), RAG triad scoring (Faithfulness, Relevancy, Context Recall), and multimodal IoU / Tabular alignment.
+    """
     print("\n--- [TEST STEP 11] CI/CD Evaluation Gates & Mathematical IR Formulas ---")
 
     # Verify explicit mathematical formulas: Recall@K, Precision@K, MRR, nDCG@K
@@ -494,6 +534,7 @@ async def test_step11_ci_eval_gate_and_ir_formulas():
     ]
 
     async def mock_pipeline_runner(query: str):
+        """Simulates RAG execution pipeline returning answer, context, and retrieved doc IDs."""
         return ("Redis async connection pool is used for caching.", ["Redis async connection pool is used for caching."], ["doc_redis_01"])
 
     eval_summary = await ci_eval_runner.evaluate_suite(golden_suite, mock_pipeline_runner)
@@ -519,6 +560,10 @@ async def test_step11_ci_eval_gate_and_ir_formulas():
 
 @pytest.mark.asyncio
 async def test_step12_fastapi_sse_streaming():
+    """
+    Tests production FastAPI Server-Sent Events (SSE) streaming endpoint: validates lifecycle event
+    envelopes (trace_init, status, token, citation_verified, trace_complete) and SSE HTTP headers.
+    """
     print("\n--- [TEST STEP 12] FastAPI SSE Streaming & Event Generation ---")
     principal = AuthenticatedPrincipal(
         user_id="user_stream_01",
@@ -555,6 +600,10 @@ async def test_step12_fastapi_sse_streaming():
 
 @pytest.mark.asyncio
 async def test_step13_billing_signature_verification():
+    """
+    Tests cryptographic webhook signatures and billing replay protection: HMAC-SHA256 verification
+    for Stripe and Razorpay, tampered payload rejection, expired timestamp defense, and usage meter signing.
+    """
     print("\n--- [TEST STEP 13] Cryptographic Billing Signature & Webhook Security ---")
     import time
     from src.security.billing_signature import billing_verifier

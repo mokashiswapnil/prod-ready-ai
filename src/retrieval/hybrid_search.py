@@ -30,6 +30,7 @@ from src.core.embeddings import embedding_service
 
 
 class SearchCandidate(BaseModel):
+    """Candidate passage retrieved during hybrid search with dense/sparse ranks and computed RRF score."""
     chunk_id: str
     doc_id: str
     text: str

@@ -38,12 +38,14 @@ from src.core.observability import obs_service
 
 
 class NLILabel(str, Enum):
+    """Natural Language Inference labels classifying relationship between claim and context premise."""
     ENTAILMENT = "ENTAILMENT"        # Premise logically substantiates hypothesis
     NEUTRAL = "NEUTRAL"              # Premise lacks sufficient information
     CONTRADICTION = "CONTRADICTION"  # Premise contradicts hypothesis
 
 
 class AtomicClaimVerdict(BaseModel):
+    """Evaluated verdict for a single atomic factual proposition with NLI probability triplets."""
     claim: str
     label: NLILabel
     p_entailment: float = Field(description="Probability claim is logically entailed by context [0.0 - 1.0]")
@@ -55,12 +57,14 @@ class AtomicClaimVerdict(BaseModel):
 
 
 class DispatchAction(str, Enum):
+    """Tri-state confidence dispatch action determining whether to emit, warn, or intercept."""
     HIGH_CONFIDENCE = "HIGH_CONFIDENCE"      # >= 0.80: Emit answer with verified inline citations
     MEDIUM_CONFIDENCE = "MEDIUM_CONFIDENCE"  # 0.50 - 0.79: Emit answer with disclaimer and warnings
     LOW_CONFIDENCE = "LOW_CONFIDENCE"        # < 0.50: Intercept; trigger clarifying question or human escalation
 
 
 class NLIGuardrailReport(BaseModel):
+    """Comprehensive egress security report verifying factual groundedness and citation binding."""
     is_safe_to_release: bool
     total_claims: int
     contradiction_count: int

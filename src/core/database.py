@@ -41,6 +41,7 @@ Base = declarative_base()
 
 
 class Tenant(Base):
+    """Multi-tenant isolation model representing an organization or workspace boundary."""
     __tablename__ = "tenants"
 
     id = Column(String(64), primary_key=True, index=True)
@@ -50,6 +51,7 @@ class Tenant(Base):
 
 
 class User(Base):
+    """User account entity associated with a tenant, holding RBAC roles (admin, member, auditor)."""
     __tablename__ = "users"
 
     id = Column(String(64), primary_key=True, index=True)
@@ -64,6 +66,7 @@ class User(Base):
 
 
 class SessionState(Base):
+    """Long-term relational session persistence holding compacted memories and conversation metadata."""
     __tablename__ = "session_states"
 
     session_id = Column(String(64), primary_key=True, index=True)
@@ -75,6 +78,7 @@ class SessionState(Base):
 
 
 class ContentHash(Base):
+    """Deduplication registry storing SHA-256 chunk hashes to skip reprocessing identical content."""
     __tablename__ = "content_hashes"
 
     hash_id = Column(String(64), primary_key=True)
@@ -89,6 +93,7 @@ class ContentHash(Base):
 
 
 class DocumentACL(Base):
+    """Access Control List (ACL) security entity enforcing granular permissions per document."""
     __tablename__ = "document_acls"
 
     id = Column(Integer, primary_key=True, autoincrement=True)

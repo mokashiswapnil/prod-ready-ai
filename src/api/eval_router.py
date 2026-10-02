@@ -25,6 +25,7 @@ router = APIRouter(prefix="/v1/evals", tags=["Information Retrieval & CI Evaluat
 
 
 class IRMetricsRequest(BaseModel):
+    """Request payload defining ranked retrieved document IDs and ground truth relevant documents."""
     retrieved_doc_ids: List[str] = Field(
         ...,
         description="Ordered list of retrieved document/chunk IDs (ranked from 1st to Nth).",
@@ -49,6 +50,7 @@ class IRMetricsRequest(BaseModel):
 
 
 class SingleQueryEvaluationResponse(BaseModel):
+    """Response envelope containing computed Information Retrieval metrics for a single query."""
     k: int
     recall_at_k: float = Field(..., description="Recall@K = |Retrieved_K ∩ Relevant| / |Relevant|")
     precision_at_k: float = Field(..., description="Precision@K = |Retrieved_K ∩ Relevant| / K")
@@ -59,11 +61,13 @@ class SingleQueryEvaluationResponse(BaseModel):
 
 
 class BatchIRMetricsRequest(BaseModel):
+    """Request payload for batch computation of IR metrics across multiple test queries."""
     queries: List[IRMetricsRequest]
     k: int = Field(default=5, ge=1)
 
 
 class BatchIRMetricsResponse(BaseModel):
+    """Response envelope summarizing aggregate mean metrics (mRR, MAP, nDCG) across batch queries."""
     k: int
     mean_recall_at_k: float
     mean_precision_at_k: float

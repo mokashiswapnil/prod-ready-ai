@@ -35,6 +35,7 @@ from src.retrieval.hybrid_search import bm25_index
 
 
 class IngestionBatchReport(BaseModel):
+    """Metrics summary recording documents processed, chunks indexed, and deduplication savings."""
     total_documents: int
     total_chunks: int
     chunks_skipped_by_dedup: int

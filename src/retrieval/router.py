@@ -43,6 +43,7 @@ from src.core.observability import obs_service
 
 
 class QueryIntent(str, Enum):
+    """Categorical classification of user query intent directing queries to the optimal storage engine."""
     KEYWORD_BM25 = "KEYWORD_BM25"         # Alphanumeric codes, UUIDs, SKUs, camelCase functions
     DENSE_VECTOR = "DENSE_VECTOR"         # Unstructured semantic concepts & thematic questions
     STRUCTURED_SQL = "STRUCTURED_SQL"     # Relational aggregations, metrics, counts, user states
@@ -50,6 +51,7 @@ class QueryIntent(str, Enum):
 
 
 class IntentClassificationResult(BaseModel):
+    """Result of query classification containing predicted intent, confidence, entities, and reasoning."""
     intent: QueryIntent
     confidence: float
     detected_entities: List[str] = Field(default_factory=list)
