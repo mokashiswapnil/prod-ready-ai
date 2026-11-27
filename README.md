@@ -340,85 +340,207 @@ When an interviewer asks: *"Walk me through the end-to-end architecture of your 
 
 ---
 
-## 📂 Repository Directory Layout
+## 📂 Repository Directory Layout & Invocation Order
+
+The table and tree below map each directory in the repository to its exact order in the request invocation lifecycle:
 
 ```text
 prod-ready-ai/
-├── control_plane/                     # Multi-Agent Control Plane & Governance
+├── src/api/                           # [Step 1: Ingress] FastAPI SSE Streaming & REST Endpoints
+├── security/                          # [Step 2: Sanitization] Dual-LLM Quarantined Reader & XML Spotlighting
+├── control_plane/                     # [Step 3: Governance] Policy Engine, Kill Switches, FinOps & GitOps Manifests
 │   ├── policy_engine.py               # RBAC, Meta's Rule of Two, Kill Switch, Cost Caps
-│   └── agents/                        # GitOps Declarative Agent Manifests
-│       ├── supervisor.yaml
-│       ├── sql_analyst.yaml
-│       └── remediation_agent.yaml
-├── skills.d/                          # Drop-In Skills Architecture
-│   ├── sql-analytics/                 # SQL SOP & Analysis Script
-│   │   ├── SKILL.md
-│   │   └── scripts/explain_query.py
-│   └── cloud-remediation/             # SRE Remediation & Rollback SOP
-│       ├── SKILL.md
-│       └── scripts/rollback_cluster.py
-├── skills/
-│   └── loader.py                      # 3-Level Progressive Disclosure Loader
-├── rag/                               # Production Hybrid RAG Subsystem
-│   ├── ingest.py                      # Contextual Chunking & SHA-256 Deduplication
-│   ├── retriever.py                   # Dense + BM25 Sparse Search + RRF (k=60) + ACL Gate
+│   └── agents/                        # GitOps Declarative Agent Manifests (supervisor, sql, remediation)
+├── skills/ & skills.d/                # [Step 4: SOP Catalog] 3-Level Progressive Disclosure Loader & SOPs
+│   ├── skills/loader.py               # Catalog (L1), Instructions (L2), Execution (L3)
+│   └── skills.d/                      # Drop-in domain SOPs (sql-analytics, cloud-remediation)
+├── agents/                            # [Step 5: Planning] ReWOO Dependency Planner (#E1/#E2) & Typed Blackboard
+│   ├── blackboard.py                  # Domain-Scoped Memory Keys (sql, rag, remediation, scratchpad)
+│   ├── rewoo_planner.py               # Upfront DAG Formulation & Deterministic CRITIC Gate
+│   ├── orchestrator.py                # Bounded Multi-Agent Control Loop (max_turns: 8)
+│   └── langgraph_orchestrator.py      # Cyclic StateGraph Engine with Checkpointing
+├── hooks/ (pre_tool, hitl)            # [Step 6: Pre-Execution] JIT RBAC, Meta's Rule of Two & HITL Propose
+│   ├── pre_tool.py                    # JIT Authorization Check & Consequential Mutation Blocking
+│   └── hitl.py                        # Propose-Then-Commit Checkpoints & Rollback Handlers
+├── mcp/                               # [Step 7: Tool Dispatch] Stateless MCP Server (POST /mcp) & JSON-RPC 2.0
+│   ├── protocol.py                    # params._meta (protocol_version: 2026-07-28, trace_id, tainted)
+│   ├── server.py                      # POST /mcp Gateway, MRTR Missing-Input Responses
+│   └── tools.py                       # Idempotent Tool Handlers with Redis SETNX
+├── registry/                          # [Step 8: Integrity] Pinned SHA-256 Schema Hashes (Rug-Pull Defense)
+│   ├── registry.yaml                  # Pinned Tool Schemas & Server Definitions
+│   └── registry_service.py            # Canonical Hash Verification & Semantic Discovery
+├── rag/                               # [Step 9: Knowledge Retrieval] Production Hybrid RAG & Semantic Cache
+│   ├── retriever.py                   # Dense (pgvector/Qdrant) + Sparse BM25 + RRF (k=60) + ACL Gate
 │   ├── reranker.py                    # Cross-Encoder Top-5 Re-Ranking
-│   └── semantic_cache.py              # Redis Cosine Semantic Cache with Citation Verification
-├── gateway/                           # Resilient LLM Gateway Layer
-│   ├── router.py                      # Primary/Fallback Routing & Circuit Breakers
-│   ├── structured.py                  # Pydantic v2 Constrained Structured Outputs
-│   ├── parallel.py                    # Safe Parallel Tool Execution with Timeouts
-│   ├── stream_accumulator.py          # Atomic Stream Delta Accumulation
-│   ├── consensus.py                   # High-Stakes Confidence-Weighted Majority Voting
-│   └── jev.py                         # Jev System-One Decision Engine (Choice, Score, Noul)
-├── mcp/                               # Stateless MCP Server (2026-07-28 Spec)
-│   ├── protocol.py                    # JSON-RPC 2.0 Types, _meta, and MRTR Schemas
-│   ├── server.py                      # POST /mcp, server/discover, Sampling Rejection
-│   ├── client.py                      # Stateless MCP Client with Dual-Era Fallback
-│   ├── tools.py                       # Model-controlled tools with SHA-256 hash pinning
-│   ├── resources.py                   # App-controlled read-only URIs with TTL
-│   └── prompts.py                     # User-controlled prompt templates
-├── hooks/                             # Deterministic Lifecycle Hooks
-│   ├── pre_tool.py                    # JIT Auth & Meta's Rule of Two
-│   ├── post_tool.py                   # PII Scrubbing & Exfiltration Defense
-│   ├── observation_masker.py          # >3,000 Char Masking & Redis Reference Store
-│   ├── hitl.py                        # Propose-Then-Commit HITL with Auto-Rollback
-│   └── lifecycle.py                   # PreToolUse -> Tool -> PostToolUse Pipeline
-├── security/                          # Security & Ingress Guardrails
-│   └── quarantined_reader.py          # Dual-LLM Quarantined Reader & XML Spotlighting
-├── agents/                            # Multi-Agent Execution Engine
-│   ├── blackboard.py                  # Typed Blackboard State (Scoped Domain Keys)
-│   ├── rewoo_planner.py               # ReWOO Dependency Planner (#E1) & Critic Gate
-│   ├── orchestrator.py                # Bounded Multi-Agent Control Loop
-│   └── langgraph_orchestrator.py      # LangGraph Cyclic StateGraph Engine with Checkpointing
-├── registry/                          # Central Agent & Tool Registry
-│   ├── registry.yaml                  # Pinned Tool Schemas & MCP Server Records
-│   └── registry_service.py            # Rug-Pull Defense & Top-K Semantic Discovery
-├── core/                              # Persistence & Telemetry
-│   ├── checkpointer.py                # PostgreSQL & Redis Durable Checkpointing
-│   └── telemetry.py                   # OTel GenAI Tracing & FinOps Cost Calculation
-├── evals/                             # Golden Evaluation Benchmark Harness
-│   ├── golden_dataset.json            # Curated golden benchmark test cases
-│   └── eval_runner.py                 # CI/CD Gating Runner (Recall, Accuracy, Injection)
-├── infra/                             # Infrastructure Configurations
-│   ├── litellm_config.yaml            # LiteLLM Model Routing & Budgets
-│   ├── otel-collector-config.yaml     # OpenTelemetry Collector Pipelines
-│   └── sandbox-compose.yml            # Hardened Sandbox Container Profile
-├── public/
-│   └── .well-known/agent-card.json    # A2A v1.0 Agent Discovery Card
-├── src/                               # Existing Core Platform Runtime & Routers
-│   ├── main.py                        # FastAPI Lifespan & Route Mounting
-│   ├── config.py                      # Application Settings
-│   ├── api/                           # SSE Streaming, Billing, and Eval Routers
-│   ├── core/                          # DB Manager, Redis Client, Qdrant Store
-│   └── retrieval/                     # Hybrid Search, Knowledge Graph, Rerankers
-├── tests/
-│   ├── test_2026_enterprise_suite.py  # 11 Unit/Integration Tests covering All 8 Layers
-│   └── test_suite.py                  # Regression Test Suite
-├── Dockerfile                         # Multi-Stage Non-Root Production Image
-├── docker-compose.yml                 # Turnkey Local/Staging Infrastructure Stack
-└── .env.example                       # Documented Environment Variables Template
+│   ├── semantic_cache.py              # Redis Cosine Semantic Cache (>=0.95) with Citations
+│   └── ingest.py                      # Contextual Chunking & SHA-256 Content Deduplication
+├── hooks/ (post_tool, masker)         # [Step 10: Post-Execution] PII Sanitization & Observation Masking
+│   ├── post_tool.py                   # PII Scrubbing (SSN, Email, API Keys) & Image Exfiltration Defense
+│   └── observation_masker.py          # Payloads > 3k Chars -> Redis ref:obs:{uuid}
+├── gateway/                           # [Step 11: LLM Synthesis] Resilient LLM Routing & Structured Output
+│   ├── router.py                      # Primary/Fallback Routing & Circuit Breakers (CLOSED/OPEN)
+│   ├── structured.py                  # Strict Pydantic v2 Schema Output Validation
+│   ├── parallel.py                    # Safe Parallel Tool Invocations with Per-Tool Timeouts
+│   ├── consensus.py                   # Confidence-Weighted Majority Voting
+│   └── jev.py                         # System-One Probabilistic Reflex Engine (Choice, Score, Noul)
+├── core/                              # [Step 12: Persistence & OTel] PostgreSQL/Redis Checkpointer & FinOps
+│   ├── checkpointer.py                # Dual-Write State Persistence & HITL Resume
+│   └── telemetry.py                   # OTel GenAI Distributed Tracing & Exact FinOps Dollar Accounting
+├── evals/                             # [Gating Benchmark] Golden Dataset CI/CD Evaluator
+│   ├── golden_dataset.json            # Curated Gating Benchmark Cases
+│   └── eval_runner.py                 # Automated Accuracy, Recall, and Injection Gating
+└── tests/                             # [Verification] Architectural & Integration Test Suites
+    ├── test_2026_enterprise_suite.py  # 11 Enterprise Layer Verification Tests
+    └── test_phase10_rag_and_edge_cases.py # Hybrid RAG and Edge Cases
 ```
+
+---
+
+### 🔄 End-to-End Directory Invocation Sequence Diagram
+
+The following sequence diagram details the full calling and invocation path across the repository directory structure—from client ingress, security tainting, and governance, through ReWOO planning, lifecycle hooks, stateless MCP tool execution, RAG retrieval, and resilient LLM synthesis:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client as Client / API Consumer
+    participant Ingress as src/api/stream_router.py
+    participant Sec as security/quarantined_reader.py
+    participant CP as control_plane/policy_engine.py
+    participant Skills as skills/loader.py (skills.d/)
+    participant Agents as agents/ (rewoo_planner & blackboard)
+    participant PreHook as hooks/pre_tool.py
+    participant HITL as hooks/hitl.py & core/checkpointer.py
+    participant MCP as mcp/server.py & tools.py
+    participant Reg as registry/registry_service.py
+    participant RAG as rag/ (retriever, reranker, cache)
+    participant PostHook as hooks/ (post_tool & observation_masker)
+    participant GW as gateway/router.py (structured.py)
+    participant Telemetry as core/telemetry.py (OTel & FinOps)
+
+    Client->>Ingress: 1. POST /api/v1/chat/stream (W3C traceparent + JWT)
+    
+    rect rgb(240, 249, 255)
+    note right of Ingress: [Step 2: security/] Ingress Sanitization & Tainting
+    opt Untrusted External Ingress (Web / Docs / Email)
+        Ingress->>Sec: extract_safe_content(untrusted_payload)
+        Sec->>Sec: Strip hidden CSS (display:none) & script tags
+        Sec->>Sec: Wrap payload in randomized XML spotlighting
+        Sec-->>Ingress: Safe Clean Text + context_tainted = True
+    end
+    end
+
+    rect rgb(254, 242, 242)
+    note right of Ingress: [Step 3: control_plane/ & Step 4: skills/] Governance & Policy Gate
+    Ingress->>CP: evaluate_agent_call(tenant_id, agent_id, session_id)
+    CP->>CP: Check Redis Kill Switches (kill_switch:agent, revoked:session)
+    CP->>CP: Check FinOps Budget Cap (SESSION_COST_CAP_USD)
+    CP->>Skills: get_prompt_catalog() (Progressive Disclosure Level 1)
+    Skills-->>CP: Lightweight skill metadata catalog
+    CP-->>Ingress: Policy Decision (ALLOW / HALT)
+    end
+
+    rect rgb(240, 253, 244)
+    note right of Ingress: [Step 5: agents/ & Step 11: gateway/] ReWOO Planning & Blackboard Setup
+    Ingress->>Agents: execute_plan(query, context_tainted)
+    Agents->>Agents: Initialize TypedBlackboardState (sql, rag, remediation)
+    Agents->>GW: generate(ReWOO Plan Prompt)
+    GW-->>Agents: Upfront Plan DAG (#E1, #E2)
+    end
+
+    loop For Each Step (#E1, #E2) in DAG
+        rect rgb(254, 252, 232)
+        note right of Agents: [Step 6: hooks/pre_tool.py] JIT Auth & Meta's Rule of Two
+        Agents->>PreHook: validate(tool_name, arguments, context_tainted)
+        PreHook->>PreHook: Live JIT DB RBAC Check (operator / admin)
+        PreHook->>PreHook: Meta's Rule of Two (context_tainted & is_consequential)
+        alt Meta's Rule of Two Violation
+            PreHook-->>Agents: BLOCKED (403 Consequential Write Blocked)
+        else Safe Execution Permitted
+            PreHook-->>Agents: PreTool Authorization Passed
+        end
+        end
+
+        opt Consequential Mutation (Cloud restart, delete, refund)
+            Agents->>HITL: create_hitl_proposal(task_id, idempotency_key, rollback_handler)
+            HITL-->>Agents: PAUSED_FOR_HITL (Persisted to PostgreSQL & Redis)
+            note over Agents,HITL: Operator reviews in UI & issues Commit
+            Agents->>HITL: commit_hitl_action(proposal_id, approver_jwt)
+            HITL->>HITL: Re-verify Live JIT Authorization & Redis SETNX
+        end
+
+        rect rgb(245, 243, 255)
+        note right of Agents: [Step 7: mcp/ & Step 8: registry/] Stateless MCP Invocation
+        Agents->>MCP: POST /mcp JSON-RPC 2.0 (params._meta)
+        MCP->>Reg: verify_tool_hash(tool_name, live_schema)
+        Reg-->>MCP: Schema Hash Match (Rug-Pull Defended)
+        alt Missing Arguments
+            MCP-->>Agents: MRTR (resultType: input_required)
+        else Complete Arguments
+            alt Tool is RAG Search [Step 9: rag/]
+                MCP->>RAG: search_hybrid(query, tenant_id)
+                RAG->>RAG: Check Cosine Semantic Cache (>= 0.95)
+                RAG->>RAG: Dense (Qdrant) + Sparse BM25 merged via RRF (k=60)
+                RAG->>RAG: Cross-Encoder Rerank (Top-20 -> Top-5)
+                RAG-->>MCP: Contextual Chunks with Citations
+            else Tool is Drop-In Skill [Step 4: skills.d/]
+                MCP->>Skills: execute_skill_script(skill_name, script)
+                Skills-->>MCP: Sandbox Execution Result
+            else Standard Database Tool
+                MCP->>MCP: Execute sql_query / resource action
+            end
+            MCP-->>Agents: Raw Tool Execution Output
+        end
+        end
+
+        rect rgb(255, 241, 242)
+        note right of Agents: [Step 10: hooks/post_tool.py] Sanitization & Observation Masking
+        Agents->>PostHook: sanitize(raw_output)
+        PostHook->>PostHook: Scrub PII (SSN, Email, Keys) & Strip ![Images](url)
+        alt Tool Output > 3,000 Chars
+            PostHook->>PostHook: ObservationMasker: Store in Redis ref:obs:{uuid}
+            PostHook-->>Agents: Truncated Preview (<3,000 chars) + Ref ID
+        else Tool Output <= 3,000 Chars
+            PostHook-->>Agents: Sanitized Clean Output
+        end
+        Agents->>Agents: Substitute #E1 into #E2 argument template
+        Agents->>Agents: Deterministic CRITIC Validation Gate
+        Agents->>HITL: Dual-write checkpoint to PostgreSQL & Redis
+        end
+    end
+
+    rect rgb(240, 249, 255)
+    note right of Agents: [Step 11: gateway/ & Step 12: core/] Synthesis & Response Egress
+    Agents->>GW: generate(Supervisor Synthesis + Blackboard State)
+    GW->>GW: Circuit Breaker Evaluation (Primary -> Fallback)
+    GW->>GW: Pydantic v2 Schema Boundary Validation
+    GW-->>Agents: Validated Synthesis Payload
+    Agents->>Telemetry: record_telemetry(tokens, latency_ms, tenant_id, trace_id)
+    Telemetry-->>Agents: FinOps Dollar Cost Computed & OTel Span Closed
+    Agents-->>Ingress: Final Multi-Agent Result
+    Ingress-->>Client: SSE Streaming Envelope / JSON Response
+    end
+```
+
+---
+
+### 📋 Directory-to-Directory Invocation Reference Matrix
+
+| Invocation Step | Source (Caller File) | Target (Callee File) | Method / API Call | Architectural Contract & Invariants |
+| :---: | :--- | :--- | :--- | :--- |
+| **Step 1** | External Client | `src/api/stream_router.py` | `POST /api/v1/chat/stream` | Client propagates W3C `traceparent` and Bearer JWT. |
+| **Step 2** | `src/api/stream_router.py` | `security/quarantined_reader.py` | `extract_safe_content()` | Strips hidden HTML/CSS, uses XML spotlighting, sets `context_tainted = True`. |
+| **Step 3** | `src/api/stream_router.py` | `control_plane/policy_engine.py` | `evaluate_agent_call()` | Evaluates Redis kill switch, session revocation, and FinOps budget cap. |
+| **Step 4** | `control_plane/policy_engine.py` | `skills/loader.py` | `get_prompt_catalog()` | Level-1 Progressive Disclosure: injects lightweight `name` and `desc` metadata. |
+| **Step 5** | `src/api/stream_router.py` | `agents/rewoo_planner.py` | `create_plan()` via `gateway/router.py` | Generates upfront `#E1`, `#E2` DAG; initializes `agents/blackboard.py`. |
+| **Step 6** | `agents/rewoo_planner.py` | `hooks/pre_tool.py` | `validate()` | JIT DB RBAC check; blocks consequential mutations if `context_tainted == True`. |
+| **Step 6b** | `agents/rewoo_planner.py` | `hooks/hitl.py` & `core/checkpointer.py` | `create_hitl_proposal()` | Pauses execution, writes proposal + idempotency key to DB/Redis for operator review. |
+| **Step 7** | `agents/rewoo_planner.py` | `mcp/server.py` | `POST /mcp` (JSON-RPC 2.0) | Enforces mandatory `params._meta`; returns MRTR if arguments are missing. |
+| **Step 8** | `mcp/server.py` | `registry/registry_service.py` | `verify_tool_hash()` | Pinned SHA-256 schema hash check against `registry.yaml` (rug-pull defense). |
+| **Step 9** | `mcp/tools.py` | `rag/retriever.py` & `semantic_cache.py` | `search_hybrid()` | Cache check ($\ge 0.95$), Dense + Sparse BM25 via RRF ($k=60$), Cross-Encoder top-5 rerank. |
+| **Step 10** | `mcp/server.py` | `hooks/post_tool.py` | `sanitize()` | Scrubs PII, strips images/URLs; masks payloads $>3,000$ chars into Redis `ref:obs:{uuid}`. |
+| **Step 11** | `agents/orchestrator.py` | `gateway/router.py` | `generate()` via `gateway/structured.py` | Circuit breaker failover (`gpt-4o-mini` $\to$ `gpt-4o`); Pydantic v2 schema validation. |
+| **Step 12** | `agents/orchestrator.py` | `core/telemetry.py` | `record_telemetry()` | Records TTFT/latency, calculates FinOps dollar costs, and closes OTel span. |
 
 ---
 

@@ -75,17 +75,21 @@ python -m pytest tests/test_suite.py -k "test_step2_security_sanitization_and_rb
 
 ---
 
-## 📂 4. Module Map Reference
+## 📂 4. Module Map & Invocation Sequence Reference
 
-| Module Directory | Architectural Responsibility |
-| :--- | :--- |
-| `rag/` | Contextual chunking, Hybrid RRF retrieval ($k=60$), cross-encoder reranking, semantic cache with citation enforcement. |
-| `gateway/` | Primary/fallback model routing, circuit breakers, Pydantic v2 structured outputs, parallel executor, consensus engine. |
-| `mcp/` | Stateless MCP server (`POST /mcp`), `server/discover`, MRTR handling, Redis `SETNX` idempotency, dual-era client. |
-| `hooks/` | PreTool (JIT Auth, Rule of Two), PostTool (PII redaction, image stripping), Observation Masking, HITL Auto-Rollback. |
-| `security/` | Quarantined Dual-LLM Reader with XML spotlighting and hidden HTML/CSS sanitization. |
-| `agents/` | Typed Blackboard state, ReWOO DAG planner (`#E1`, `#E2`), deterministic CRITIC gate, supervisor orchestrator. |
-| `control_plane/` | Policy engine, Redis kill switches, session token/cost caps, GitOps agent manifests (`control_plane/agents/*.yaml`). |
-| `skills.d/` | Drop-in domain SOPs (`SKILL.md`) with 3-level progressive disclosure loader. |
-| `registry/` | Unified Agent & MCP Tool registry with pinned SHA-256 schema hashes for rug-pull defense. |
-| `core/` | Durable checkpointer (PostgreSQL + Redis), OpenTelemetry distributed tracing, and FinOps cost tracking. |
+The calling and invocation sequence across modules proceeds deterministically in the order below (see [README.md](file:///D:/Projects/prod-ready-ai/README.md#end-to-end-directory-invocation-sequence-diagram) for the full Mermaid sequence diagram and reference matrix):
+
+| Invocation Step | Module Directory | Architectural Responsibility |
+| :---: | :--- | :--- |
+| **Step 1** | `src/api/` | Ingress FastAPI SSE streaming and REST endpoints with W3C `traceparent` propagation. |
+| **Step 2** | `security/` | Dual-LLM Quarantined Reader with XML spotlighting, hidden HTML/CSS sanitization, and context tainting. |
+| **Step 3** | `control_plane/` | Policy engine, Redis kill switches (`kill_switch:{agent_id}`), session token/cost caps, GitOps agent manifests (`control_plane/agents/*.yaml`). |
+| **Step 4** | `skills.d/` & `skills/` | Drop-in domain SOPs (`SKILL.md`) with 3-level progressive disclosure loader (Catalog $\to$ Instructions $\to$ Sandboxed Execution). |
+| **Step 5** | `agents/` | Typed Blackboard state (`agents/blackboard.py`), ReWOO DAG planner (`#E1`, `#E2`), deterministic CRITIC gate, supervisor orchestrator. |
+| **Step 6** | `hooks/` | PreTool (JIT Auth, Meta's Rule of Two), PostTool (PII redaction, image stripping), Observation Masking, HITL Auto-Rollback. |
+| **Step 7** | `mcp/` | Stateless MCP server (`POST /mcp`), `server/discover`, MRTR handling, Redis `SETNX` idempotency, dual-era client. |
+| **Step 8** | `registry/` | Unified Agent & MCP Tool registry with pinned SHA-256 schema hashes for rug-pull defense. |
+| **Step 9** | `rag/` | Contextual chunking, Hybrid RRF retrieval ($k=60$), cross-encoder reranking, semantic cache with citation enforcement. |
+| **Step 10** | `hooks/` | PostTool PII redaction and Observation Masking (>3,000 characters $\to$ Redis `ref:obs:{uuid}`). |
+| **Step 11** | `gateway/` | Primary/fallback model routing, circuit breakers, Pydantic v2 structured outputs, parallel executor, consensus engine. |
+| **Step 12** | `core/` | Durable checkpointer (PostgreSQL + Redis), OpenTelemetry distributed tracing, and FinOps cost tracking. |
