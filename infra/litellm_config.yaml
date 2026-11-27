@@ -1,0 +1,50 @@
+# -------------------------------------------------------------------------------
+# LiteLLM Proxy / Gateway Routing Configuration (2026 Production Spec)
+# Primary (Fast/Cheap) -> Fallback (Frontier) with Circuit Breaker and Budgets
+# -------------------------------------------------------------------------------
+
+model_list:
+  # Fast/Cheap Triage & Classification Model
+  - model_name: gpt-4o-mini
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+      rpm: 3000
+      tpm: 250000
+
+  # Frontier Reasoning & Complex Synthesis Model (Fallback)
+  - model_name: gpt-4o
+    litellm_params:
+      model: openai/gpt-4o
+      api_key: os.environ/OPENAI_API_KEY
+      rpm: 1000
+      tpm: 150000
+
+  # Alternative Frontier Model
+  - model_name: claude-3-5-sonnet
+    litellm_params:
+      model: anthropic/claude-3-5-sonnet-20241022
+      api_key: os.environ/ANTHROPIC_API_KEY
+      rpm: 1000
+      tpm: 120000
+
+router_settings:
+  routing_strategy: "latency-based-routing"
+  num_retries: 3
+  timeout: 15.0
+  retry_after: 2
+  allowed_fails: 3
+  cooldown_time: 30
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  store_model_in_db: true
+  enable_spend_tracking: true
+  max_budget: 1000.0
+  budget_duration: "30d"
+
+litellm_settings:
+  success_callback: ["langfuse", "otel"]
+  failure_callback: ["langfuse", "otel"]
+  set_verbose: false

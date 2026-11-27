@@ -1,0 +1,32 @@
+version: "3.8"
+
+# 2026 Hardened Sandbox Execution Profile for Untrusted Scripts & MCP Tool Isolation
+services:
+  agent-sandbox:
+    image: python:3.12-slim
+    container_name: genai_hardened_sandbox
+    restart: "no"
+    # Security Rule: Total network isolation (Zero egress/ingress)
+    network_mode: "none"
+    # Security Rule: Read-only root filesystem prevents binary persistence
+    read_only: true
+    # Security Rule: Drop all Linux capabilities
+    cap_drop:
+      - ALL
+    # Security Rule: Prevent privilege escalation
+    security_opt:
+      - no-new-privileges:true
+    # Cgroup Caps: Hard memory, CPU, and PID limits against fork bombs
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+          pids: 64
+    # Ephemeral in-memory tmpfs mount for scratch calculation only
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    # Invariant: Zero production secrets or environment variables injected
+    environment:
+      - PYTHONUNBUFFERED=1
+    command: ["python", "-c", "print('Sandbox profile active and verified.')"]

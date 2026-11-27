@@ -1,0 +1,56 @@
+{
+  "$schema": "https://a2a.dev/v1.0/agent-card.json",
+  "name": "Enterprise-GenAI-Agent-Mesh",
+  "description": "Production-grade, enterprise-ready multi-agent collective with Stateless MCP, Progressive Disclosure Skills, and Policy Governance.",
+  "version": "2026.11.0",
+  "url": "https://api.company.internal/v1/agent",
+  "mcp_endpoint": "https://api.company.internal/mcp",
+  "auth": {
+    "type": "oauth2_bearer",
+    "audience": "agent-control-plane",
+    "scopes_supported": [
+      "tools:read",
+      "tools:admin",
+      "skills:read",
+      "infra:remediate"
+    ]
+  },
+  "capabilities": {
+    "streaming": true,
+    "streaming_protocol": "SSE",
+    "mcp_version": "2026-07-28",
+    "rewoo_planning": true,
+    "stateless": true,
+    "durable_checkpoints": true,
+    "hitl_propose_then_commit": true
+  },
+  "specialist_agents": [
+    {
+      "agent_id": "supervisor",
+      "role": "Orchestrator",
+      "description": "Master coordinator executing ReWOO dependency planning and response synthesis."
+    },
+    {
+      "agent_id": "sql_analyst",
+      "role": "Specialist",
+      "description": "PostgreSQL database analyst executing tenant-scoped query diagnostics."
+    },
+    {
+      "agent_id": "remediation_agent",
+      "role": "Specialist",
+      "description": "Cloud SRE specialist performing automated remediation and rollback."
+    }
+  ],
+  "skills": [
+    {
+      "name": "sql-analytics",
+      "description": "Tenant-scoped SQL optimization, query plan auditing, and index diagnosis.",
+      "version": "1.2.0"
+    },
+    {
+      "name": "cloud-remediation",
+      "description": "Automated runbook for triage, safe restarting, traffic shedding, and rollback.",
+      "version": "2.0.0"
+    }
+  ]
+}

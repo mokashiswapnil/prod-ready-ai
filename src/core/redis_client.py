@@ -61,6 +61,13 @@ class InMemoryRedisFallback:
         """
         self._data[key] = value
 
+    async def set_nx(self, key: str, value: str, ex: Optional[int] = None) -> bool:
+        """Stores value only if key does not exist (SETNX)."""
+        if key in self._data:
+            return False
+        self._data[key] = value
+        return True
+
     async def delete(self, key: str):
         """
         Deletes a key from string storage and list collections.
@@ -253,6 +260,25 @@ class RedisManager:
 
         if self._client is None or self._loop != current_loop:
             await self.connect()
+
+    async def get(self, key: str) -> Optional[str]:
+        await self.ensure_connected()
+        return await self.client.get(key)
+
+    async def set(self, key: str, value: str, ex: Optional[int] = None):
+        await self.ensure_connected()
+        await self.client.set(key, value, ex=ex)
+
+    async def set_nx(self, key: str, value: str, ex: Optional[int] = None) -> bool:
+        await self.ensure_connected()
+        if hasattr(self.client, 'set_nx'):
+            return await self.client.set_nx(key, value, ex=ex)
+        res = await self.client.set(key, value, ex=ex, nx=True)
+        return bool(res)
+
+    async def delete(self, key: str):
+        await self.ensure_connected()
+        await self.client.delete(key)
 
     @property
     def client(self) -> Any:

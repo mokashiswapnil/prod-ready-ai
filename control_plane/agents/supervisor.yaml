@@ -1,0 +1,22 @@
+agent_id: supervisor
+name: Enterprise Orchestration Supervisor
+description: Bounded master orchestrator responsible for plan generation, task delegation, and response synthesis.
+model_route:
+  primary: gpt-4o-mini
+  fallback: gpt-4o
+system_prompt_ref: prompts/supervisor_v1.txt
+allowed_mcp_tools:
+  - rag_search
+  - sql_query
+  - cloud_remediation
+  - resource_delete
+subscribed_skills:
+  - sql-analytics
+  - cloud-remediation
+max_turns: 8
+max_handoffs: 4
+hitl_threshold: HIGH
+governance:
+  enforce_rule_of_two: true
+  observation_masking: true
+  cost_cap_session_usd: 10.0

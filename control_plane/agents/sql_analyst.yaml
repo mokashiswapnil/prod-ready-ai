@@ -1,0 +1,18 @@
+agent_id: sql_analyst
+name: Relational SQL Analyst Specialist
+description: Scoped database analyst executing read-only SQL queries and query plan optimizations.
+model_route:
+  primary: gpt-4o-mini
+  fallback: gpt-4o
+system_prompt_ref: prompts/sql_analyst_v1.txt
+allowed_mcp_tools:
+  - sql_query
+subscribed_skills:
+  - sql-analytics
+max_turns: 5
+max_handoffs: 2
+hitl_threshold: MEDIUM
+governance:
+  enforce_rule_of_two: true
+  observation_masking: true
+  cost_cap_session_usd: 5.0

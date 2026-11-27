@@ -92,6 +92,41 @@ class ContentHash(Base):
     )
 
 
+class AgentCheckpoint(Base):
+    """Durable checkpoint storage for agent execution graph transitions and replay."""
+    __tablename__ = "agent_checkpoints"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    task_id = Column(String(64), nullable=False, index=True)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    step_number = Column(Integer, nullable=False)
+    state_json = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("task_id", "step_number", name="uq_task_step"),
+    )
+
+
+class HITLProposalRecord(Base):
+    """Durable audit log for Human-In-The-Loop proposals and live commit decisions."""
+    __tablename__ = "hitl_proposals"
+
+    proposal_id = Column(String(64), primary_key=True)
+    task_id = Column(String(64), nullable=False, index=True)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False)
+    action_name = Column(String(64), nullable=False)
+    target_resource = Column(String(128), nullable=False)
+    payload_json = Column(Text, nullable=False)
+    idempotency_key = Column(String(64), nullable=False, unique=True)
+    status = Column(String(32), default="PENDING", nullable=False)
+    operator_id = Column(String(64), nullable=True)
+    operator_comment = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+    committed_at = Column(DateTime, nullable=True)
+
+
 class DocumentACL(Base):
     """Access Control List (ACL) security entity enforcing granular permissions per document."""
     __tablename__ = "document_acls"

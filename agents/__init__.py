@@ -1,0 +1,52 @@
+"""
+Multi-Agent Orchestration & Typed Blackboard.
+Layer 6 of the 2026 Enterprise AI Agent Architecture.
+"""
+
+from agents.blackboard import (
+    TypedBlackboard,
+    SQLScope,
+    RAGScope,
+    RemediationScope,
+    ScratchpadEntry,
+    HITLProposal,
+)
+from agents.rewoo_planner import (
+    rewoo_planner,
+    ReWOOPlanner,
+    ReWOOPlan,
+    ReWOOStep,
+    critic_gate,
+    DeterministicCriticGate,
+)
+from agents.orchestrator import (
+    multi_agent_orchestrator,
+    MultiAgentOrchestrator,
+    OrchestrationResult,
+)
+from agents.langgraph_orchestrator import (
+    langgraph_orchestrator,
+    LangGraphOrchestrator,
+    LangGraphAgentState,
+)
+
+__all__ = [
+    "TypedBlackboard",
+    "SQLScope",
+    "RAGScope",
+    "RemediationScope",
+    "ScratchpadEntry",
+    "HITLProposal",
+    "rewoo_planner",
+    "ReWOOPlanner",
+    "ReWOOPlan",
+    "ReWOOStep",
+    "critic_gate",
+    "DeterministicCriticGate",
+    "multi_agent_orchestrator",
+    "MultiAgentOrchestrator",
+    "OrchestrationResult",
+    "langgraph_orchestrator",
+    "LangGraphOrchestrator",
+    "LangGraphAgentState",
+]

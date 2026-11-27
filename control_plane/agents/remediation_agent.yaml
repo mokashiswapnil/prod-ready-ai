@@ -1,0 +1,19 @@
+agent_id: remediation_agent
+name: Cloud Infrastructure Remediation Specialist
+description: SRE agent responsible for cloud resource restarts, autoscaling, and rollback interventions.
+model_route:
+  primary: gpt-4o-mini
+  fallback: gpt-4o
+system_prompt_ref: prompts/remediation_v1.txt
+allowed_mcp_tools:
+  - cloud_remediation
+  - resource_delete
+subscribed_skills:
+  - cloud-remediation
+max_turns: 4
+max_handoffs: 1
+hitl_threshold: CRITICAL
+governance:
+  enforce_rule_of_two: true
+  observation_masking: true
+  cost_cap_session_usd: 15.0

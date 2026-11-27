@@ -1,0 +1,128 @@
+version: "3.8"
+
+services:
+  # 1. Primary AI Agent Application Runtime
+  agent-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: genai_agent_api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_NAME=Enterprise-GenAI-Platform
+      - APP_ENV=production
+      - PORT=8000
+      - HOST=0.0.0.0
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres_secure_2026
+      - POSTGRES_DB=genai_platform
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - QDRANT_HOST=qdrant
+      - QDRANT_PORT=6333
+      - LITELLM_PROXY_URL=http://litellm:4000
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      litellm:
+        condition: service_started
+    networks:
+      - genai-mesh
+
+  # 2. PostgreSQL Relational Store with pgvector & Durable Checkpointing
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: genai_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_secure_2026
+      POSTGRES_DB: genai_platform
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d genai_platform"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - genai-mesh
+
+  # 3. Redis In-Memory Cache (Idempotency Locks, Kill Switches, Observation Store)
+  redis:
+    image: redis:7-alpine
+    container_name: genai_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "512mb", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - genai-mesh
+
+  # 4. Qdrant Vector Search Engine
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: genai_qdrant
+    restart: unless-stopped
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - genai-mesh
+
+  # 5. LiteLLM Proxy / AI Routing Gateway
+  litellm:
+    image: ghcr.io/berriai/litellm:main-latest
+    container_name: genai_litellm_gateway
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    volumes:
+      - ./infra/litellm_config.yaml:/app/config.yaml
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-mock-key}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-mock-key}
+      - LITELLM_MASTER_KEY=sk-litellm-enterprise-master-2026
+    networks:
+      - genai-mesh
+
+  # 6. OpenTelemetry Collector (GenAI Telemetry & Spans)
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: genai_otel_collector
+    restart: unless-stopped
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./infra/otel-collector-config.yaml:/etc/otel-collector-config.yaml
+    ports:
+      - "4317:4317" # OTLP gRPC
+      - "4318:4318" # OTLP HTTP
+    networks:
+      - genai-mesh
+
+networks:
+  genai-mesh:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  qdrant_data:

@@ -31,6 +31,12 @@ from src.retrieval.hybrid_search import bm25_index
 from src.api.stream_router import router as stream_router
 from src.api.billing_router import router as billing_router
 from src.api.eval_router import router as eval_router
+import os
+import json
+from mcp.server import mcp_router
+from skills.loader import skills_loader
+from control_plane import manifest_registry
+from registry.registry_service import registry_service
 
 
 @asynccontextmanager
@@ -72,6 +78,13 @@ async def lifespan(app: FastAPI):
         print("[VECTOR DB] Qdrant collections ready.")
     except Exception as e:
         print(f"[VECTOR DB] Qdrant connect note: {e}")
+
+    # 4.5. Initialize 2026 Skills, GitOps Manifests, and Registry
+    print("[CONTROL PLANE] Loading drop-in skills and GitOps manifests...")
+    skills_loader.reload_skills()
+    manifest_registry.reload_manifests()
+    registry_service.load_registry()
+    print(f"[CONTROL PLANE] Active skills: {len(skills_loader.list_skills())}, Active manifests: {len(manifest_registry.list_manifests())}")
 
     # 5. Populate Sample Knowledge Graph & BM25 Index for Immediate Evaluation
     graph_rag_engine.add_entity(GraphEntity(name="PostgreSQL", entity_type="Database", description="Primary relational ACID store holding ACLs and Content Hashes"))
@@ -120,6 +133,25 @@ app.add_middleware(
 app.include_router(stream_router)
 app.include_router(billing_router)
 app.include_router(eval_router)
+app.include_router(mcp_router)
+
+
+@app.get("/.well-known/agent-card.json", tags=["A2A Discovery"])
+async def get_agent_card():
+    """
+    A2A v1.0 Agent Discovery Card Endpoint.
+    Advertises identity, capabilities, endpoints, and progressive disclosure skills.
+    """
+    card_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "public", ".well-known", "agent-card.json")
+    if os.path.isfile(card_path):
+        with open(card_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {
+        "$schema": "https://a2a.dev/v1.0/agent-card.json",
+        "name": "Enterprise-GenAI-Agent-Mesh",
+        "version": "2026.11.0",
+        "status": "active"
+    }
 
 
 @app.get("/healthz", tags=["System Health"])

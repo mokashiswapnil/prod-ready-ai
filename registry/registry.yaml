@@ -1,0 +1,40 @@
+version: "1.0.0"
+registry_name: "Enterprise-GenAI-Central-Registry"
+updated_at: "2026-11-26T00:00:00Z"
+
+mcp_servers:
+  - id: core-internal-mcp
+    name: "Internal Enterprise Stateless MCP Server"
+    endpoint: "http://localhost:8000/mcp"
+    protocol_version: "2026-07-28"
+    status: "active"
+    tools_pinned:
+      - name: "sql_query"
+        description: "Executes a safe read-only SQL query against the tenant database."
+        sha256_hash: "b1ad797b898c85427f009fc0a34d601720cd6196c5b5802432a4812b12f5c643"
+        is_mutating: false
+        required_scope: "tools:read"
+
+      - name: "rag_search"
+        description: "Performs hybrid semantic and knowledge graph search across enterprise documents."
+        sha256_hash: "477a20cf7aad81c0990bae3e5221b579b9f2e0c29e9a272e1a107b5a78e38f24"
+        is_mutating: false
+        required_scope: "tools:read"
+
+      - name: "cloud_remediation"
+        description: "Executes automated cloud resource remediation (restart, scale, purge)."
+        sha256_hash: "b8216041f05392f16cd5538cd601acd8b491545f78a17d50265b276a2eafb1f9"
+        is_mutating: true
+        required_scope: "tools:admin"
+
+      - name: "resource_delete"
+        description: "Permanently deletes a cloud resource or cache entry."
+        sha256_hash: "c8426c335b7d53626232b9f6cf34212a024ae42092a831fb0c1570da57b6d2eb"
+        is_mutating: true
+        required_scope: "tools:admin"
+
+a2a_agent_cards:
+  - id: primary-cluster-card
+    url: "http://localhost:8000/.well-known/agent-card.json"
+    name: "Enterprise-GenAI-Agent-Mesh"
+    status: "verified"

@@ -444,3 +444,77 @@ async def resume_hitl_task(
         }
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+
+
+# -------------------------------------------------------------
+# 2026 Multi-Agent Orchestration & Propose-Then-Commit Endpoints
+# -------------------------------------------------------------
+from agents.orchestrator import multi_agent_orchestrator
+from core.checkpointer import checkpointer
+
+
+class OrchestrateRequest(BaseModel):
+    prompt: str = Field(description="User prompt or complex instruction")
+    session_id: Optional[str] = Field(default=None)
+    context_tainted: bool = Field(default=False)
+
+
+class CommitProposalRequest(BaseModel):
+    task_id: str
+    proposal_id: str
+    approved: bool
+    operator_comment: Optional[str] = None
+
+
+@router.post("/orchestrate")
+async def orchestrate_agent_plan(
+    request: OrchestrateRequest,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal)
+):
+    """
+    2026 Bounded Multi-Agent Orchestration Endpoint.
+    Executes ReWOO dependency planning, Typed Blackboard updates,
+    and Policy Engine governance.
+    """
+    result = await multi_agent_orchestrator.run(
+        prompt=request.prompt,
+        tenant_id=principal.tenant_id,
+        user_id=principal.user_id,
+        session_id=request.session_id,
+        user_role=principal.role,
+        context_tainted=request.context_tainted
+    )
+    return result.model_dump()
+
+
+@router.post("/hitl/commit")
+async def commit_or_reject_hitl_proposal(
+    request: CommitProposalRequest,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal)
+):
+    """
+    2026 Propose-Then-Commit Endpoint.
+    Re-verifies live user permissions before executing mutating tools.
+    """
+    try:
+        if request.approved:
+            res = await checkpointer.commit_hitl_action(
+                task_id=request.task_id,
+                proposal_id=request.proposal_id,
+                approver_user_id=principal.user_id,
+                approver_role=principal.role,
+                operator_comment=request.operator_comment
+            )
+            return res
+        else:
+            res = await checkpointer.reject_hitl_action(
+                task_id=request.task_id,
+                proposal_id=request.proposal_id,
+                reviewer_id=principal.user_id,
+                rejection_reason=request.operator_comment or "Operator rejected proposal"
+            )
+            return res
+    except PermissionError as pe:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(pe))
+    except (ValueError, KeyError) as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
