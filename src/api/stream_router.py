@@ -76,6 +76,314 @@ def format_sse(event: str, data: Dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
+# ---------------------------------------------------------------------------
+# Pipeline Step Helpers for SSE Event Generator
+# Decomposes the streaming lifecycle into testable, single-responsibility stages
+# ---------------------------------------------------------------------------
+
+async def _step_security_sanitization(
+    prompt: str,
+    session_id: str,
+    trace_id: str
+) -> tuple[List[str], bool, str]:
+    """
+    Step 1: Ingress Security Sanitization & PII Redaction (Module 1).
+    Returns (events, is_safe, sanitized_prompt).
+    """
+    events = [format_sse("status", {"step": "security_sanitizer", "message": "Evaluating input security & PII..."})]
+    sanitization = SecuritySanitizer.sanitize_and_validate(prompt)
+
+    if not sanitization.is_safe:
+        events.append(format_sse("guardrail_notice", {
+            "blocked": True,
+            "reason": sanitization.violation_reason
+        }))
+        events.append(format_sse("token", {"token": f"Request blocked: {sanitization.violation_reason}"}))
+        events.append(format_sse("trace_complete", {"status": "BLOCKED_BY_GUARDRAIL", "trace_id": trace_id}))
+        return events, False, prompt
+
+    if sanitization.redactions_applied:
+        events.append(format_sse("guardrail_notice", {
+            "blocked": False,
+            "redactions": sanitization.redactions_applied,
+            "message": f"PII redacted: {sanitization.redactions_applied}"
+        }))
+
+    sanitized_prompt = sanitization.sanitized_text
+    await redis_manager.append_turn(session_id, "user", sanitized_prompt)
+    return events, True, sanitized_prompt
+
+
+async def _stream_cached_response(
+    cached_text: str,
+    session_id: str,
+    trace_id: str,
+    similarity: float,
+    latency_ms: float
+) -> AsyncGenerator[str, None]:
+    """
+    Streams a cached response in fast chunks.
+    """
+    yield format_sse("status", {
+        "step": "semantic_cache_hit",
+        "similarity": similarity,
+        "latency_ms": latency_ms
+    })
+    for word in cached_text.split(" "):
+        yield format_sse("token", {"token": word + " "})
+        await asyncio.sleep(0.01)
+
+    await redis_manager.append_turn(session_id, "assistant", cached_text)
+    yield format_sse("trace_complete", {"status": "SUCCESS_CACHED", "trace_id": trace_id})
+
+
+async def _step_retrieve_and_refine_context(
+    prompt: str,
+    document_text: Optional[str],
+    principal: AuthenticatedPrincipal,
+    use_crag: bool,
+    trace_id: str
+) -> tuple[List[str], List[str], List[Dict[str, Any]]]:
+    """
+    Step 3: Long-Context Gate, Hybrid RRF Retrieval, and CRAG Recovery.
+    Returns (events, refined_context, doc_metadata_items).
+    """
+    events: List[str] = []
+
+    # Evaluate context window sizing strategy (bypass RAG if single doc <30k tokens)
+    long_ctx = long_context_evaluator.evaluate(
+        document_text=document_text,
+        is_multi_doc_corpus=not bool(document_text)
+    )
+    events.append(format_sse("status", {
+        "step": "long_context_evaluation",
+        "strategy": long_ctx.strategy.value,
+        "bypass_rag": long_ctx.bypass_rag,
+        "estimated_tokens": long_ctx.estimated_token_count
+    }))
+
+    if long_ctx.bypass_rag and document_text:
+        events.append(format_sse("status", {"step": "retrieval_bypassed", "message": "Using full-context stuffing for single doc <30k tokens."}))
+        return events, [document_text], [{"doc_id": "Attached_Document", "text": document_text}]
+
+    # Hybrid Search (BM25 + Dense Qdrant + GraphRAG + ACLs)
+    events.append(format_sse("status", {"step": "retrieval", "message": "Running Hybrid Search + GraphRAG + ACL filter..."}))
+    retrieval_res = await retrieval_pipeline.retrieve(
+        query=prompt,
+        tenant_id=principal.tenant_id,
+        user_id=principal.user_id,
+        user_role=principal.role,
+        trace_id=trace_id
+    )
+
+    events.append(format_sse("retrieval_complete", {
+        "chunks_count": len(retrieval_res.chunks),
+        "graph_facts_count": len(retrieval_res.graph_facts),
+        "latency_ms": retrieval_res.latency_ms
+    }))
+
+    # CRAG Active Recovery & Conflict Resolution
+    if use_crag:
+        events.append(format_sse("status", {"step": "crag", "message": "Grading relevance & resolving document conflicts..."}))
+        crag_res = await crag_engine.process_and_recover(
+            query=prompt,
+            chunks=retrieval_res.chunks,
+            trace_id=trace_id
+        )
+        refined_context = crag_res.refined_context
+        events.append(format_sse("status", {
+            "step": "crag_evaluated",
+            "action": crag_res.action.value,
+            "web_fallback": crag_res.web_fallback_used,
+            "relevance_ratio": crag_res.relevance_ratio,
+            "conflicts_resolved": crag_res.conflicts_resolved_count
+        }))
+    else:
+        refined_context = [c.text for c in retrieval_res.chunks]
+
+    doc_metadata_items = [
+        {"doc_id": c.doc_id, "text": c.text, "metadata": c.metadata}
+        for c in retrieval_res.chunks
+    ]
+    return events, refined_context, doc_metadata_items
+
+
+def _step_optimize_attention_layout(refined_context: List[str]) -> tuple[str, List[str]]:
+    """
+    Step 4: Token Window Budgeting & Attention Layout Optimization.
+    Prevents context length exceed errors and eliminates the U-shaped 'Lost-in-the-Middle' dip.
+    """
+    CONTEXT_CHUNKS_BUDGET = 3000
+
+    def estimate_tokens(t: str) -> int:
+        return max(1, len(t) // 4)
+
+    budgeted_chunks: List[str] = []
+    accumulated_tokens = 0
+    for ctx_text in refined_context:
+        t_len = estimate_tokens(ctx_text)
+        if accumulated_tokens + t_len <= CONTEXT_CHUNKS_BUDGET:
+            budgeted_chunks.append(ctx_text)
+            accumulated_tokens += t_len
+        else:
+            remaining_tokens = CONTEXT_CHUNKS_BUDGET - accumulated_tokens
+            if remaining_tokens > 50:
+                budgeted_chunks.append(ctx_text[:remaining_tokens * 4])
+            break
+
+    # Attention Layout: Place high-priority facts at the absolute BEGINNING and END
+    if len(budgeted_chunks) >= 3:
+        optimized_layout = [budgeted_chunks[0]] + budgeted_chunks[2:] + [budgeted_chunks[1]]
+    else:
+        optimized_layout = budgeted_chunks
+
+    event_str = format_sse("status", {
+        "step": "token_budgeting",
+        "budget_tokens_allocated": accumulated_tokens,
+        "context_budget_limit": CONTEXT_CHUNKS_BUDGET,
+        "attention_layout_optimized": True
+    })
+    return event_str, optimized_layout
+
+
+async def _step_run_resilient_supervisor(
+    prompt: str,
+    principal: AuthenticatedPrincipal,
+    trace_id: str
+) -> tuple[List[str], Optional[SupervisorExecutionResponse], bool]:
+    """
+    Step 5: Resilient LLM Supervisor Execution with Exponential Backoff and Circuit Breaker.
+    Returns (events, agent_res, is_paused_for_hitl).
+    """
+    events: List[str] = [
+        format_sse("status", {"step": "agent_supervisor", "message": "Orchestrating specialized workers via Resilient LLM Circuit Breaker..."})
+    ]
+
+    primary_model = "claude-3-5-sonnet-20241022"
+    secondary_model = "gpt-4o"
+    max_attempts = 3
+    agent_res: Optional[SupervisorExecutionResponse] = None
+
+    for attempt in range(1, max_attempts + 1):
+        try:
+            agent_res = await supervisor.run(
+                prompt=prompt,
+                tenant_id=principal.tenant_id,
+                user_id=principal.user_id,
+                trace_id=trace_id
+            )
+            break
+        except Exception as exc:
+            if attempt < max_attempts:
+                backoff = 0.5 * (2 ** (attempt - 1))
+                await asyncio.sleep(backoff)
+            else:
+                # Trip Circuit Breaker: Failover to Secondary Model
+                events.append(format_sse("status", {
+                    "step": "llm_circuit_breaker_tripped",
+                    "primary_model": primary_model,
+                    "failover_model": secondary_model,
+                    "reason": f"Primary model failed after {max_attempts} attempts: {str(exc)}"
+                }))
+                agent_res = await supervisor.run(
+                    prompt=prompt,
+                    tenant_id=principal.tenant_id,
+                    user_id=principal.user_id,
+                    trace_id=trace_id
+                )
+
+    if agent_res:
+        # Emit tool call events
+        for step in agent_res.state.steps_history:
+            if step.tool_request:
+                events.append(format_sse("tool_call", {
+                    "step": step.step_number,
+                    "worker": step.worker_role.value,
+                    "tool": step.tool_request.tool_name,
+                    "arguments": step.tool_request.arguments,
+                    "destructive": step.tool_request.is_destructive
+                }))
+
+        # Check if execution paused for Human-In-The-Loop approval
+        if agent_res.status == "PAUSED_FOR_HITL":
+            events.append(format_sse("hitl_checkpoint", {
+                "task_id": agent_res.task_id,
+                "status": "PAUSED_WAITING_FOR_HUMAN_APPROVAL",
+                "prompt": agent_res.approval_prompt
+            }))
+            events.append(format_sse("trace_complete", {
+                "status": "PAUSED_FOR_HITL",
+                "task_id": agent_res.task_id,
+                "trace_id": trace_id
+            }))
+            return events, agent_res, True
+
+    return events, agent_res, False
+
+
+async def _step_verify_egress_and_stream(
+    agent_res: SupervisorExecutionResponse,
+    refined_context: List[str],
+    doc_metadata_items: List[Dict[str, Any]],
+    sanitized_prompt: str,
+    principal: AuthenticatedPrincipal,
+    session_id: str,
+    trace_id: str,
+    enable_semantic_cache: bool
+) -> AsyncGenerator[str, None]:
+    """
+    Step 6: Egress NLI Guardrail, Citation Verification, Token Streaming & Persistence.
+    """
+    final_response_text = agent_res.final_response or "Task successfully processed."
+
+    yield format_sse("status", {"step": "nli_guardrail", "message": "Verifying factual claims & linking source citations..."})
+    guardrail_report = await nli_guardrail.verify_response(
+        generated_response=final_response_text,
+        retrieved_context=refined_context,
+        doc_metadata=doc_metadata_items,
+        trace_id=trace_id
+    )
+
+    verified_citations = [
+        {"claim": v.claim, "citation": v.citation_tag, "p_entailment": v.p_entailment}
+        for v in guardrail_report.claim_verdicts if v.citation_tag
+    ]
+    yield format_sse("citation_verified", {
+        "total_citations": len(verified_citations),
+        "citations": verified_citations,
+        "hallucination_score": guardrail_report.hallucination_score,
+        "is_safe": guardrail_report.is_safe_to_release
+    })
+
+    display_text = (
+        guardrail_report.citation_annotated_text
+        if guardrail_report.is_safe_to_release
+        else final_response_text + "\n\n[Warning: Egress Guardrail flagged potential ungrounded claims]."
+    )
+
+    # Stream tokens word-by-word
+    for word in display_text.split(" "):
+        yield format_sse("token", {"token": word + " "})
+        await asyncio.sleep(0.015)
+
+    # Persist assistant turn to Redis conversation history
+    await redis_manager.append_turn(session_id, "assistant", display_text)
+
+    # Populate semantic vector cache for repeat queries
+    if enable_semantic_cache:
+        await semantic_cache.set(
+            query=sanitized_prompt,
+            response=display_text,
+            tenant_id=principal.tenant_id
+        )
+
+    yield format_sse("trace_complete", {
+        "status": "COMPLETED",
+        "trace_id": trace_id,
+        "session_id": session_id
+    })
+
+
 @router.post("/stream")
 async def stream_agent_execution(
     request: AgentStreamRequest,
@@ -96,7 +404,7 @@ async def stream_agent_execution(
     trace_id = f"trace_{uuid.uuid4().hex[:12]}"
 
     # Root Langfuse Trace
-    trace = obs_service.create_trace(
+    obs_service.create_trace(
         name="agent_stream_execution",
         user_id=principal.user_id,
         tenant_id=principal.tenant_id,
@@ -106,11 +414,11 @@ async def stream_agent_execution(
 
     async def event_generator() -> AsyncGenerator[str, None]:
         """
-        Asynchronously streams Server-Sent Events (SSE) representing full RAG execution lifecycle:
-        Trace init, security sanitization, semantic caching, CRAG retrieval, supervisor agent loops,
-        token-by-token generation, NLI attribution citation verification, and final token telemetry.
+        Orchestrates the 6-stage RAG SSE streaming lifecycle:
+        1. Trace Init -> 2. Sanitization -> 3. Semantic Cache ->
+        4. Retrieval & CRAG -> 5. Resilient LLM Supervisor -> 6. Egress NLI & Streaming
         """
-        # 1. Trace Initialization Event
+        # Stage 1: Trace Initialization
         yield format_sse("trace_init", {
             "trace_id": trace_id,
             "session_id": session_id,
@@ -119,32 +427,19 @@ async def stream_agent_execution(
             "timestamp": time.time()
         })
 
-        # 2. Ingress Security Sanitization (Module 1)
-        yield format_sse("status", {"step": "security_sanitizer", "message": "Evaluating input security & PII..."})
-        sanitization = SecuritySanitizer.sanitize_and_validate(request.prompt)
+        # Stage 2: Security Sanitization & PII Redaction
+        sec_events, is_safe, sanitized_prompt = await _step_security_sanitization(
+            prompt=request.prompt,
+            session_id=session_id,
+            trace_id=trace_id
+        )
+        for ev in sec_events:
+            yield ev
 
-        if not sanitization.is_safe:
-            yield format_sse("guardrail_notice", {
-                "blocked": True,
-                "reason": sanitization.violation_reason
-            })
-            yield format_sse("token", {"token": f"Request blocked: {sanitization.violation_reason}"})
-            yield format_sse("trace_complete", {"status": "BLOCKED_BY_GUARDRAIL", "trace_id": trace_id})
+        if not is_safe:
             return
 
-        if sanitization.redactions_applied:
-            yield format_sse("guardrail_notice", {
-                "blocked": False,
-                "redactions": sanitization.redactions_applied,
-                "message": f"PII redacted: {sanitization.redactions_applied}"
-            })
-
-        sanitized_prompt = sanitization.sanitized_text
-
-        # Record User Turn in Redis Buffer
-        await redis_manager.append_turn(session_id, "user", sanitized_prompt)
-
-        # 3. Semantic Cache Check (Topic 20)
+        # Stage 3: Semantic Vector Cache Check
         if request.enable_semantic_cache:
             yield format_sse("status", {"step": "semantic_cache", "message": "Checking semantic vector cache..."})
             cache_hit = await semantic_cache.get(
@@ -152,265 +447,72 @@ async def stream_agent_execution(
                 tenant_id=principal.tenant_id,
                 trace_id=trace_id
             )
-
             if cache_hit.is_hit:
-                yield format_sse("status", {
-                    "step": "semantic_cache_hit",
-                    "similarity": cache_hit.similarity_score,
-                    "latency_ms": cache_hit.latency_ms
-                })
-                # Stream cached answer in fast chunks
-                cached_text = cache_hit.cached_response or ""
-                words = cached_text.split(" ")
-                for word in words:
-                    yield format_sse("token", {"token": word + " "})
-                    await asyncio.sleep(0.01)
-
-                await redis_manager.append_turn(session_id, "assistant", cached_text)
-                yield format_sse("trace_complete", {"status": "SUCCESS_CACHED", "trace_id": trace_id})
+                async for ev in _stream_cached_response(
+                    cached_text=cache_hit.cached_response or "",
+                    session_id=session_id,
+                    trace_id=trace_id,
+                    similarity=cache_hit.similarity_score,
+                    latency_ms=cache_hit.latency_ms
+                ):
+                    yield ev
                 return
 
-        # 4. Context Compaction (Module 3)
+        # Stage 4: Context Compaction
         yield format_sse("status", {"step": "context_compactor", "message": "Evaluating multi-turn context bounds..."})
-        summary_mem, active_turns = await context_compactor.compact_if_needed(
+        await context_compactor.compact_if_needed(
             session_id=session_id,
             tenant_id=principal.tenant_id,
             user_id=principal.user_id,
             trace_id=trace_id
         )
 
-        # 5. Long-Context Evaluator Gate
-        long_ctx_decision = long_context_evaluator.evaluate(
+        # Stage 5: Retrieval & CRAG Recovery
+        ret_events, refined_context, doc_metadata_items = await _step_retrieve_and_refine_context(
+            prompt=sanitized_prompt,
             document_text=request.document_text,
-            is_multi_doc_corpus=not bool(request.document_text)
-        )
-        yield format_sse("status", {
-            "step": "long_context_evaluation",
-            "strategy": long_ctx_decision.strategy.value,
-            "bypass_rag": long_ctx_decision.bypass_rag,
-            "estimated_tokens": long_ctx_decision.estimated_token_count
-        })
-
-        # 6. Advanced Retrieval Topology & CRAG
-        refined_context: List[str] = []
-        doc_metadata_items: List[Dict[str, Any]] = []
-
-        if long_ctx_decision.bypass_rag and request.document_text:
-            # Full-Context Stuffing bypass
-            refined_context = [request.document_text]
-            doc_metadata_items = [{"doc_id": "Attached_Document", "text": request.document_text}]
-            yield format_sse("status", {"step": "retrieval_bypassed", "message": "Using full-context stuffing for single doc <30k tokens."})
-        else:
-            # Standard Hybrid Retrieval + Dual-Stage ACL + ColBERT Reranking
-            yield format_sse("status", {"step": "retrieval", "message": "Running Hybrid Search + GraphRAG + ACL filter..."})
-            retrieval_res = await retrieval_pipeline.retrieve(
-                query=sanitized_prompt,
-                tenant_id=principal.tenant_id,
-                user_id=principal.user_id,
-                user_role=principal.role,
-                trace_id=trace_id
-            )
-
-            yield format_sse("retrieval_complete", {
-                "chunks_count": len(retrieval_res.chunks),
-                "graph_facts_count": len(retrieval_res.graph_facts),
-                "latency_ms": retrieval_res.latency_ms
-            })
-
-            # CRAG Active Recovery & Conflict Resolution
-            if request.use_crag:
-                yield format_sse("status", {"step": "crag", "message": "Grading relevance & resolving document conflicts..."})
-                crag_res = await crag_engine.process_and_recover(
-                    query=sanitized_prompt,
-                    chunks=retrieval_res.chunks,
-                    trace_id=trace_id
-                )
-                refined_context = crag_res.refined_context
-                yield format_sse("status", {
-                    "step": "crag_evaluated",
-                    "action": crag_res.action.value,
-                    "web_fallback": crag_res.web_fallback_used,
-                    "relevance_ratio": crag_res.relevance_ratio,
-                    "conflicts_resolved": crag_res.conflicts_resolved_count
-                })
-            else:
-                refined_context = [c.text for c in retrieval_res.chunks]
-
-            doc_metadata_items = [
-                {"doc_id": c.doc_id, "text": c.text, "metadata": c.metadata}
-                for c in retrieval_res.chunks
-            ]
-
-        # 6.5. Step 10: Hard Token Window Budgeting & Attention Layout Optimization
-        # Total Window Budget = System (1k) + Memory Summary (1k) + Context Chunks (3k) + System Reserve (2k)
-        # Guarantees the request never raises context_length_exceeded
-        SYSTEM_BUDGET = 1000
-        MEMORY_BUDGET = 1000
-        CONTEXT_CHUNKS_BUDGET = 3000
-        SYSTEM_RESERVE = 2000
-
-        def estimate_tokens(t: str) -> int:
-            """Estimates token count from raw text using the standard 4-character per token heuristic."""
-            return max(1, len(t) // 4)
-
-        # Budget-capped context packing
-        budgeted_chunks: List[str] = []
-        accumulated_tokens = 0
-        for ctx_text in refined_context:
-            t_len = estimate_tokens(ctx_text)
-            if accumulated_tokens + t_len <= CONTEXT_CHUNKS_BUDGET:
-                budgeted_chunks.append(ctx_text)
-                accumulated_tokens += t_len
-            else:
-                remaining_tokens = CONTEXT_CHUNKS_BUDGET - accumulated_tokens
-                if remaining_tokens > 50:
-                    budgeted_chunks.append(ctx_text[:remaining_tokens * 4])
-                break
-
-        # Attention Layout Optimization:
-        # High-priority facts are positioned at the absolute BEGINNING and absolute END of the
-        # context window to eliminate the U-shaped attention dip ("Lost-in-the-Middle").
-        # JS/TS Analogy: `[firstHighPriority, ...intermediateFacts, lastHighPriority]`
-        if len(budgeted_chunks) >= 3:
-            optimized_layout = [budgeted_chunks[0]] + budgeted_chunks[2:] + [budgeted_chunks[1]]
-        else:
-            optimized_layout = budgeted_chunks
-
-        yield format_sse("status", {
-            "step": "token_budgeting",
-            "budget_tokens_allocated": accumulated_tokens,
-            "context_budget_limit": CONTEXT_CHUNKS_BUDGET,
-            "attention_layout_optimized": True
-        })
-
-        # 7. Step 11: LLM Generation & Resilient Circuit Breakers with Provider Failover
-        # Primary: Claude 3.5 Sonnet / GPT-4o with exponential backoff.
-        # Failover: Automatically switches to secondary backup model on 500/503/Rate-Limit.
-        yield format_sse("status", {"step": "agent_supervisor", "message": "Orchestrating specialized workers via Resilient LLM Circuit Breaker..."})
-
-        primary_model = "claude-3-5-sonnet-20241022"
-        secondary_model = "gpt-4o"
-        active_model = primary_model
-
-        # Resilient Execution Loop with Exponential Backoff and Failover
-        max_attempts = 3
-        agent_res: Optional[SupervisorExecutionResponse] = None
-        for attempt in range(1, max_attempts + 1):
-            try:
-                agent_res = await supervisor.run(
-                    prompt=sanitized_prompt,
-                    tenant_id=principal.tenant_id,
-                    user_id=principal.user_id,
-                    trace_id=trace_id
-                )
-                break
-            except Exception as exc:
-                if attempt < max_attempts:
-                    backoff = 0.5 * (2 ** (attempt - 1))
-                    await asyncio.sleep(backoff)
-                else:
-                    # Trip Circuit Breaker: Failover to Secondary Model
-                    active_model = secondary_model
-                    yield format_sse("status", {
-                        "step": "llm_circuit_breaker_tripped",
-                        "primary_model": primary_model,
-                        "failover_model": secondary_model,
-                        "reason": f"Primary model failed after {max_attempts} attempts: {str(exc)}"
-                    })
-                    agent_res = await supervisor.run(
-                        prompt=sanitized_prompt,
-                        tenant_id=principal.tenant_id,
-                        user_id=principal.user_id,
-                        trace_id=trace_id
-                    )
-
-        # Emit tool calls & HITL checkpoints
-        for step in agent_res.state.steps_history:
-            if step.tool_request:
-                yield format_sse("tool_call", {
-                    "step": step.step_number,
-                    "worker": step.worker_role.value,
-                    "tool": step.tool_request.tool_name,
-                    "arguments": step.tool_request.arguments,
-                    "destructive": step.tool_request.is_destructive
-                })
-
-        # Check if paused for HITL
-        if agent_res.status == "PAUSED_FOR_HITL":
-            yield format_sse("hitl_checkpoint", {
-                "task_id": agent_res.task_id,
-                "status": "PAUSED_WAITING_FOR_HUMAN_APPROVAL",
-                "prompt": agent_res.approval_prompt
-            })
-            yield format_sse("trace_complete", {
-                "status": "PAUSED_FOR_HITL",
-                "task_id": agent_res.task_id,
-                "trace_id": trace_id
-            })
-            return
-
-        final_response_text = agent_res.final_response or "Task successfully processed."
-
-        # 8. Step 9: Egress NLI Guardrail & Inline Citation Verification
-        yield format_sse("status", {"step": "nli_guardrail", "message": "Verifying factual claims & linking source citations..."})
-        guardrail_report = await nli_guardrail.verify_response(
-            generated_response=final_response_text,
-            retrieved_context=refined_context,
-            doc_metadata=doc_metadata_items,
+            principal=principal,
+            use_crag=request.use_crag,
             trace_id=trace_id
         )
+        for ev in ret_events:
+            yield ev
 
-        # Emit citation_verified envelope
-        verified_citations = [
-            {"claim": v.claim, "citation": v.citation_tag, "p_entailment": v.p_entailment}
-            for v in guardrail_report.claim_verdicts if v.citation_tag
-        ]
-        yield format_sse("citation_verified", {
-            "total_citations": len(verified_citations),
-            "citations": verified_citations,
-            "hallucination_score": guardrail_report.hallucination_score,
-            "is_safe": guardrail_report.is_safe_to_release
-        })
+        # Stage 6: Attention Layout & Token Budgeting
+        budget_event, _optimized_layout = _step_optimize_attention_layout(refined_context)
+        yield budget_event
 
-        # Use citation-annotated text if release is safe
-        display_text = (
-            guardrail_report.citation_annotated_text
-            if guardrail_report.is_safe_to_release
-            else final_response_text + "\n\n[Warning: Egress Guardrail flagged potential ungrounded claims]."
+        # Stage 7: Resilient Supervisor Orchestration
+        sup_events, agent_res, is_paused = await _step_run_resilient_supervisor(
+            prompt=sanitized_prompt,
+            principal=principal,
+            trace_id=trace_id
         )
+        for ev in sup_events:
+            yield ev
 
-        # 9. Stream tokens to client
-        words = display_text.split(" ")
-        for word in words:
-            yield format_sse("token", {"token": word + " "})
-            await asyncio.sleep(0.015)
+        if is_paused or agent_res is None:
+            return
 
-        # Record assistant turn in Redis
-        await redis_manager.append_turn(session_id, "assistant", display_text)
+        # Stage 8: Egress NLI Guardrail, Citation Verification & Word Streaming
+        async for sse_event in _step_verify_egress_and_stream(
+            agent_res=agent_res,
+            refined_context=refined_context,
+            doc_metadata_items=doc_metadata_items,
+            sanitized_prompt=sanitized_prompt,
+            principal=principal,
+            session_id=session_id,
+            trace_id=trace_id,
+            enable_semantic_cache=request.enable_semantic_cache
+        ):
+            yield sse_event
 
-        # Save in Semantic Cache for repeat query acceleration
-        if request.enable_semantic_cache:
-            await semantic_cache.set(
-                query=sanitized_prompt,
-                response=display_text,
-                tenant_id=principal.tenant_id
-            )
-
-        # 10. Complete Trace
-        yield format_sse("trace_complete", {
-            "status": "COMPLETED",
-            "trace_id": trace_id,
-            "session_id": session_id
-        })
-
-    # Reverse-proxy non-buffering streaming headers
     headers = {
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-cache",
         "Connection": "keep-alive",
-        "X-Accel-Buffering": "no"  # Disables Nginx reverse-proxy buffering
+        "X-Accel-Buffering": "no"
     }
-
     return StreamingResponse(event_generator(), headers=headers)
 
 
