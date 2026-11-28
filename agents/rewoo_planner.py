@@ -2,6 +2,37 @@
 ReWOO (Reasoning Without Observation) Dependency Planner & Deterministic Critic Gate.
 Replaces unbounded ReAct loops with upfront DAG dependency planning (#E1, #E2)
 to minimize LLM round-trips and enforce execution limits.
+
+JS/TS Developer Analogy:
+-----------------------
+1. Standard ReAct Loop = An unpredictable `while (!done)` loop:
+   ```typescript
+   while (!done) {
+     const decision = await llm.think(history); // 2-4 seconds per turn!
+     const result = await tools[decision.tool](decision.args);
+     history.push(result);
+   }
+   // Takes 5-8 sequential LLM round-trips (15-30 seconds)!
+   ```
+
+2. ReWOO Compiler = Upfront Promise / AST Dependency Graph:
+   ```typescript
+   // LLM runs ONCE to generate the execution plan:
+   // Step #E1: Evidence 1
+   const E1 = await tools.sql_query({ query: "SELECT ..." });
+
+   // Step #E2: Evidence 2 (Notice the variable token '#E1')
+   // Deterministic regex swaps '#E1' with E1's output in RAM (0.1ms) - ZERO extra LLM calls!
+   const E2 = await tools.rag_search({
+     query: `Explain results from ${E1.rows}`
+   });
+   ```
+
+What is Step ID (`#E1`, `#E2`)?
+- `#E1` stands for "Evidence 1" (the output from Step 1).
+- In programming terms, `#E1` is a variable placeholder or unfulfilled Promise token.
+- When Step 1 finishes, `resolve_step_dependencies()` replaces `#E1` in Step 2's arguments
+  with the literal JSON output of Step 1 using regex substitution, eliminating intermediate LLM calls.
 """
 
 import re

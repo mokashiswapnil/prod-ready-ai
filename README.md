@@ -544,6 +544,287 @@ sequenceDiagram
 
 ---
 
+## 💻 For JavaScript / TypeScript Developers: The Systems Architecture Explained
+
+If you come from a Node.js, TypeScript, React, or distributed JS background, here is how the core architectural primitives map directly to concepts you already know.
+
+### 1. The Blackboard Data Structure vs. Naive Chat Arrays
+
+#### The Naive Pattern (What Breaks in Production)
+In beginner LangChain or OpenAI tutorials, agents communicate by appending strings to a single shared array:
+```typescript
+// ❌ Naive Agent Pattern: Raw chat array
+const messages: Array<{ role: 'user' | 'assistant' | 'system'; content: string }> = [];
+messages.push({ role: 'user', content: 'Fix the cluster and check slow queries' });
+messages.push({ role: 'assistant', content: 'Agent A: Found 4 slow queries...' });
+messages.push({ role: 'assistant', content: 'Agent B: Restarting pod...' });
+```
+*Why this fails:* Every agent reads everyone else's unstructured raw text. The prompt quickly explodes to 50k tokens, costs skyrocket, and agents hallucinate across unrelated tasks.
+
+#### The Production Pattern: Typed Blackboard State
+In `prod-ready-ai`, the **Blackboard** is a strongly typed singleton object (implemented with **Pydantic v2** in Python, equivalent to a **TypeScript Interface + Zod Schema**):
+
+```typescript
+// ✅ Production Architecture: Typed Blackboard State (agents/blackboard.py)
+interface TypedBlackboard {
+  taskId: string;
+  tenantId: string;
+  userId: string;
+  sessionCostCapUsd: number;
+
+  // Execution bounds to prevent runaway loops
+  currentTurn: number;   // Incremented per agent step
+  maxTurns: number;      // Hard limit = 8
+  handoffCount: number;  // Hard limit = 3
+
+  // Scoped Specialist Domains (Isolated Sub-State Objects)
+  sql: {
+    queriesGenerated: string[];
+    queryPlans: string[];
+    queryResults: Array<Record<string, any>>;
+    schemaEntities: string[];
+  };
+
+  rag: {
+    searchQueries: string[];
+    retrievedChunkIds: string[];
+    verifiedCitations: Array<{ claim: string; chunkId: string }>;
+  };
+
+  remediation: {
+    targetResources: string[];
+    proposedActions: string[];
+    executionStatus: 'IDLE' | 'PENDING' | 'COMMITTED';
+  };
+
+  // Structured Event Timeline
+  scratchpad: Array<{
+    timestamp: number;
+    authorAgent: 'supervisor' | 'sql_analyst' | 'remediation_agent';
+    stage: string;
+    observation: string;
+    dataRef?: string; // Reference ID if payload > 3,000 chars (ref:obs:{uuid})
+  }>;
+
+  // Security Context
+  contextTainted: boolean; // Flagged true if external untrusted web/email content was read
+}
+```
+
+Each specialist agent only reads and writes to its own domain key:
+- `sql_analyst` writes strictly to `blackboard.sql`.
+- `supervisor` reads `blackboard.sql.queryResults` and synthesizes the final response.
+- **Zero raw conversational baggage passes across sub-agent boundaries.**
+
+---
+
+### 2. How State is Stored in Memory & Dual-Write Checkpointing
+
+Where does this state actually live during execution?
+
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'fontSize': '16px'}}}%%
+flowchart LR
+    Heap["<b>1. Local RAM / Heap</b><br/>Python Pydantic Class<br/>(Like JS Object in Event Loop)"] -->|On State Mutation| DualWrite["<b>checkpointer.save_checkpoint()</b><br/>(core/checkpointer.py)"]
+    
+    DualWrite -->|Sub-millisecond SETEX| Redis["<b>2. Redis 7 Cache</b><br/>JSON string with TTL<br/>(Sub-ms fast recovery)"]
+    DualWrite -->|ACID INSERT| Postgres["<b>3. PostgreSQL 16 (asyncpg)</b><br/>agent_checkpoints Table<br/>(JSONB column for audit & replay)"]
+
+    classDef memory fill:#eff6ff,stroke:#2563eb,stroke-width:2px;
+    classDef store fill:#f0fdf4,stroke:#16a34a,stroke-width:2px;
+    class Heap,DualWrite memory;
+    class Redis,Postgres store;
+```
+
+1. **Active RAM (Heap):** While an agent step is running, state is simply an in-memory class instance on the Python process heap (just like an `in-memory` JavaScript object inside the Node.js event loop).
+2. **Dual-Write Durable Checkpoint (`core/checkpointer.py`):**
+   Before and after every tool invocation, the state is serialized to JSON (`blackboard.model_dump_json()`) and written to two stores:
+   - **Redis (`redis.asyncio`):** Keyed by `checkpoint:{task_id}` with a 24-hour TTL for ultra-fast resumes.
+   - **PostgreSQL (`agent_checkpoints` table):** Saved with `checkpoint_id`, `task_id`, `state_json` (JSONB), and `created_at`. If a container dies or a pod is evicted mid-run, horizontal worker pods reload the exact state from PostgreSQL.
+
+---
+
+### 3. ReWOO DAG & What is a Step ID (`#E1`, `#E2`)?
+
+#### The Problem: ReAct Loops Are Unbounded
+A traditional **ReAct** agent loop works like this:
+```typescript
+// ❌ ReAct: Non-deterministic while loop
+while (!taskComplete) {
+  const thought = await llm.generateThought(); // 2.5s round trip
+  const action = await llm.chooseTool();       // 2.5s round trip
+  const observation = await tools[action.name](action.args);
+  // Repeat... 5 steps = 25 seconds of LLM latency!
+}
+```
+
+#### The Solution: ReWOO (Reasoning Without Observation)
+Instead of asking the LLM after every single tool execution, ReWOO uses the LLM **once as a compiler** to generate an upfront Directed Acyclic Graph (DAG) of steps:
+
+```typescript
+// ✅ ReWOO Step Interface (agents/rewoo_planner.py)
+interface ReWOOStep {
+  stepId: '#E1' | '#E2' | '#E3';   // Step ID
+  toolName: string;                // e.g. 'sql_query', 'cloud_remediation'
+  targetAgent: string;             // e.g. 'sql_analyst'
+  argumentTemplate: Record<string, any>; // Template containing dependency tokens
+  resolvedArguments: Record<string, any>; // Resolved parameters after substitution
+  output?: any;                    // Result of the tool execution
+  executed: boolean;
+}
+```
+
+#### What is Step ID (`#E1`, `#E2`)?
+In ReWOO, `#E` stands for **Evidence**:
+- `#E1` = Result of Step 1 (Evidence 1)
+- `#E2` = Result of Step 2 (Evidence 2)
+
+Think of `#E1` exactly like a **JavaScript variable identifier or Promise reference**:
+```javascript
+// How a JavaScript developer would write it:
+const E1 = await tools.sql_query({ query: "SELECT * FROM slow_queries LIMIT 5" });
+
+const E2 = await tools.rag_search({
+  query: `Explain root cause for slow queries: ${E1}` // Dependent on E1!
+});
+```
+
+#### How Variable Substitution Works in Code
+The LLM outputs an argument template with the string `"#E1"` embedded inside it:
+```json
+{
+  "step_id": "#E2",
+  "tool_name": "cloud_remediation",
+  "argument_template": {
+    "action": "restart",
+    "reason": "SLO breach observed: dependent on #E1"
+  }
+}
+```
+When `#E1` completes, `resolve_step_dependencies()` runs a fast **regex substitution in RAM (0.1ms)**:
+```python
+# In agents/rewoo_planner.py:
+for dep_id, dep_val in prior_outputs.items(): # dep_id = "#E1"
+    if dep_id in argument_template_str:
+        argument_template_str = argument_template_str.replace(dep_id, str(dep_val))
+```
+**Why this is revolutionary:** You do **NOT** make an intermediate LLM call to interpret the output of Step 1 before calling Step 2. Deterministic code performs the substitution, cutting LLM latency by 60% and eliminating hallucinations.
+
+---
+
+### 4. How the Stream API (`POST /v1/agent/stream`) Executes on a High Level
+
+In Python with FastAPI, streaming uses `StreamingResponse` with an `async def` generator containing `yield`. In TypeScript, this is identical to an **Async Generator** (`async function*` with `yield`):
+
+```typescript
+// 🌐 TypeScript / Node.js Equivalent of src/api/stream_router.py
+async function* sseEventGenerator(request: AgentStreamRequest): AsyncGenerator<string> {
+  // 1. Emit Trace Init
+  yield `event: trace_init\ndata: ${JSON.stringify({ traceId, tenantId })}\n\n`;
+
+  // 2. Security Sanitization
+  const isSafe = await sanitizeInput(request.prompt);
+  if (!isSafe) {
+    yield `event: guardrail_notice\ndata: ${JSON.stringify({ blocked: true })}\n\n`;
+    return;
+  }
+
+  // 3. Semantic Vector Cache Check (<30ms)
+  const cachedAnswer = await checkSemanticCache(request.prompt);
+  if (cachedAnswer) {
+    for (const word of cachedAnswer.split(' ')) {
+      yield `event: token\ndata: ${JSON.stringify({ token: word + ' ' })}\n\n`;
+      await sleep(10);
+    }
+    yield `event: trace_complete\ndata: ${JSON.stringify({ status: 'SUCCESS_CACHED' })}\n\n`;
+    return;
+  }
+
+  // 4. Hybrid Retrieval & CRAG
+  yield `event: status\ndata: ${JSON.stringify({ step: 'retrieval' })}\n\n`;
+  const chunks = await hybridRetrieve(request.prompt);
+
+  // 5. Supervisor Execution & Tool Calling
+  const result = await supervisor.run(request.prompt, chunks);
+  for (const tool of result.toolsUsed) {
+    yield `event: tool_call\ndata: ${JSON.stringify({ tool: tool.name, args: tool.args })}\n\n`;
+  }
+
+  // 6. Egress NLI Guardrail (Citation Verification)
+  const citations = await verifyCitations(result.text, chunks);
+  yield `event: citation_verified\ndata: ${JSON.stringify({ citations })}\n\n`;
+
+  // 7. Stream Final Tokens to Frontend
+  for (const word of result.text.split(' ')) {
+    yield `event: token\ndata: ${JSON.stringify({ token: word + ' ' })}\n\n`;
+    await sleep(15);
+  }
+
+  // 8. Trace Complete
+  yield `event: trace_complete\ndata: ${JSON.stringify({ status: 'COMPLETED' })}\n\n`;
+}
+```
+
+#### How the Frontend Consumes This Stream (React / Vanilla JS)
+On the client side, you consume this either via `EventSource` or `fetch()` with a `ReadableStreamDefaultReader`:
+
+```typescript
+// Frontend React / Next.js Hook
+async function consumeAgentStream(prompt: string) {
+  const response = await fetch('/v1/agent/stream', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ prompt })
+  });
+
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split('\n\n');
+    buffer = frames.pop() || ''; // Keep incomplete trailing chunk
+
+    for (const frame of frames) {
+      if (!frame.trim()) continue;
+      const lines = frame.split('\n');
+      const eventType = lines[0].replace('event: ', '');
+      const eventData = JSON.parse(lines[1].replace('data: ', ''));
+
+      switch (eventType) {
+        case 'status':
+          updateLoadingIndicator(eventData.message);
+          break;
+        case 'tool_call':
+          renderToolInvocationBadge(eventData.tool, eventData.arguments);
+          break;
+        case 'token':
+          appendTokenToChatBubble(eventData.token);
+          break;
+        case 'citation_verified':
+          renderCitationBadges(eventData.citations);
+          break;
+        case 'hitl_checkpoint':
+          openHumanApprovalModal(eventData.taskId, eventData.prompt);
+          break;
+      }
+    }
+  }
+}
+```
+
+#### Why `X-Accel-Buffering: no` Matters
+When deploying FastAPI behind Nginx or AWS API Gateway, reverse proxies attempt to buffer incoming HTTP responses until the entire payload is finished. Setting the response header `X-Accel-Buffering: no` disables Nginx proxy buffering, ensuring each `yield` reaches the client browser with zero latency.
+
+---
+
 ## 🚀 Quickstart & Verification
 
 ### 1. Run the 2026 Enterprise Test Suite

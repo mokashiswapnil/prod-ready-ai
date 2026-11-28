@@ -1,6 +1,53 @@
 """
 Typed Blackboard State Architecture (Pydantic v2).
 Specialist sub-agents read and write scoped keys instead of passing raw unstructured chat history.
+
+JS/TS Developer Analogy:
+-----------------------
+Think of TypedBlackboard as a strongly typed TypeScript interface or central Redux/Zustand store:
+
+```typescript
+interface TypedBlackboardState {
+  taskId: string;
+  tenantId: string;
+  originalPrompt: string;
+
+  // Execution bounds (prevents runaway infinite loops)
+  currentTurn: number;
+  maxTurns: number; // default: 8
+  handoffCount: number; // default: 3
+
+  // Scoped specialist domains (NOT a giant unstructured message array!)
+  sql: {
+    queriesGenerated: string[];
+    queryPlans: string[];
+    queryResults: Record<string, any>[];
+  };
+  rag: {
+    searchQueries: string[];
+    retrievedChunkIds: string[];
+    verifiedCitations: Record<string, string>[];
+  };
+  remediation: {
+    targetResources: string[];
+    proposedActions: string[];
+    executionStatus: 'IDLE' | 'PENDING' | 'COMMITTED';
+  };
+
+  // Structured timeline & collaborative scratchpad
+  scratchpad: Array<{
+    timestamp: number;
+    authorAgent: string;
+    stage: string;
+    observation: string;
+    dataRef?: string;
+  }>;
+}
+```
+
+Why this matters:
+- Naive agents dump raw strings into a shared `messages: string[]` array, causing context pollution and token bloat.
+- The Typed Blackboard isolates memory by domain: SQL Analyst only mutates `.sql`, RAG Specialist only mutates `.rag`.
 """
 
 import time
