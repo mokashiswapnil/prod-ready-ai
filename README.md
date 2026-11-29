@@ -660,62 +660,163 @@ sequenceDiagram
 
 ---
 
-### 📑 Comprehensive Master File Inventory & Invocation Map
+### 📑 Complete Repository File-by-File Master Inventory & Execution Sequence
 
-Below is the exhaustive index of all source files in `prod-ready-ai`, mapping each to its execution step in the lifecycle, its direct caller, and its concrete responsibility:
+Below is the exhaustive, 100% complete index of all files in `prod-ready-ai`, grouped by subsystem and mapped to their exact execution sequence, callers, callees, and concrete responsibilities:
 
-| File Path | Invocation Step | Primary Caller(s) | Primary Callee(s) | Concrete Responsibility & Use |
+#### 1. Multi-Agent Collective, Governance & Skills (`agents/`, `control_plane/`, `hooks/`, `skills/`)
+| File Path | Execution Step | Primary Caller | Primary Callee | Concrete Responsibility & Use |
 | :--- | :---: | :--- | :--- | :--- |
-| **`src/main.py`** | **Boot / Init** | Uvicorn / ASGI Server | `skills_loader`, `db_manager`, `redis_manager`, `vector_store` | Application entrypoint; manages startup/shutdown lifespan, DB pools, and registry sync. |
-| **`src/api/stream_router.py`** | **Step 1: Ingress** | HTTP Clients / Frontend | `quarantined_reader`, `policy_engine`, `multi_agent_orchestrator` | SSE streaming endpoint (`POST /v1/agent/stream`) and orchestration router (`/v1/agent/orchestrate`). |
-| **`src/api/billing_router.py`** | **Ingress** | Billing Clients | `billing_signature` | Validates HMAC-signed usage webhooks and reports token expenditures. |
-| **`src/api/eval_router.py`** | **Admin / CI** | CI Runners | `eval_runner` | HTTP triggers for Golden Dataset evaluation and live gating metrics. |
-| **`src/api/dependencies.py`** | **Step 1: Ingress** | FastAPI Route Handlers | `auth.py` | Injects validated `AuthenticatedPrincipal`, role scopes, and rate-limiting guards. |
-| **`security/quarantined_reader.py`** | **Step 2: Sanitization** | `stream_router.py`, Ingress | Zero-tool LLM via `gateway/router.py` | Strips hidden HTML/CSS tags, applies XML spotlighting, sets `context_tainted: True`. |
-| **`control_plane/policy_engine.py`** | **Step 3: Governance** | `orchestrator.py`, `node_runner.py` | Redis, DB | Evaluates Redis kill-switches (`kill_switch:{agent_id}`), Meta's Rule of Two, and budget caps. |
-| **`control_plane/agents/*.yaml`** | **Step 3: Manifests** | `manifest_registry` | `orchestrator.py` | Declarative GitOps definitions for `supervisor`, `sql_analyst`, and `remediation_agent`. |
-| **`skills/loader.py`** | **Step 4: SOP Catalog** | `main.py`, `node_runner.py`, `orchestrator.py` | Filesystem (`skills.d/`) | 3-Level Progressive Disclosure loader (Catalog L1 $\to$ Instructions L2 $\to$ Sandboxed Script L3). |
-| **`skills.d/<slug>/SKILL.md`** | **Step 4: SOPs** | `skills/loader.py` | Agent Prompts | Domain-specific standard operating procedures (`sql-analytics`, `cloud-remediation`). |
-| **`agents/state.py`** | **Step 5: State** | `node_runner.py`, `langgraph_orchestrator.py` | Reducer functions | Defines `BlackboardState` TypedDict and `deduplicate_tool_names` reducer function. |
-| **`agents/blackboard.py`** | **Step 5: Memory** | `orchestrator.py`, `checkpointer.py` | Redis, PostgreSQL | Typed Pydantic blackboard state isolating domain keys (`sql`, `rag`, `remediation`, `scratchpad`). |
-| **`agents/rewoo_planner.py`** | **Step 5: Planning** | `orchestrator.py`, `langgraph_orchestrator.py` | `gateway/router.py` | Formulates upfront `#E1`, `#E2` DAG, replaces token arguments, and runs CRITIC evaluation. |
-| **`agents/node_runner.py`** | **Step 5: Node Execution** | Graph Workers / Orchestrators | `mcp_tools_manager`, `policy_engine`, `skills_loader` | Starts with `CORE_TOOLS`, builds progressive disclosure prompts, and evaluates JIT RBAC. |
-| **`agents/orchestrator.py`** | **Step 5: Orchestration** | `stream_router.py` | `rewoo_planner`, `lifecycle_pipeline`, `checkpointer` | Primary bounded multi-agent control loop enforcing `max_turns: 8` and `max_handoffs: 3`. |
-| **`agents/langgraph_orchestrator.py`** | **Step 5: Graph Engine** | Orchestration callers | `rewoo_planner`, `policy_engine`, `checkpointer` | Compiles cyclic LangGraph StateGraph (`plan_node` $\to$ `policy_gate` $\to$ `execute` $\to$ `critic` $\to$ `synthesis`). |
-| **`hooks/pre_tool.py`** | **Step 6: Pre-Hook** | `lifecycle.py` | `policy_engine.py` | JIT DB RBAC check; enforces Meta's Rule of Two blocking consequential tools if tainted. |
+| **`agents/__init__.py`** | **Step 5** | External callers | Submodules | Unified package re-exports (`multi_agent_orchestrator`, `rewoo_planner`, `TypedBlackboard`, `node_runner`). |
+| **`agents/state.py`** | **Step 5** | `node_runner.py`, `langgraph_orchestrator.py` | Reducer | Defines `BlackboardState` TypedDict and `deduplicate_tool_names` reducer for discovered tool persistence. |
+| **`agents/blackboard.py`** | **Step 5** | `orchestrator.py`, `checkpointer.py` | Redis, PostgreSQL | Typed Pydantic blackboard state isolating domain keys (`sql`, `rag`, `remediation`, `scratchpad`). |
+| **`agents/rewoo_planner.py`** | **Step 5** | `orchestrator.py`, `langgraph_orchestrator.py` | `gateway/router.py` | Formulates upfront `#E1`, `#E2` DAG, replaces token arguments in RAM, and runs CRITIC evaluation. |
+| **`agents/node_runner.py`** | **Step 5** | Graph workers, Orchestrator | `mcp_tools_manager`, `policy_engine`, `skills_loader` | Starts with `CORE_TOOLS`, builds progressive disclosure prompts, and evaluates JIT RBAC. |
+| **`agents/orchestrator.py`** | **Step 5** | `stream_router.py` | `rewoo_planner`, `lifecycle_pipeline`, `checkpointer` | Primary bounded multi-agent control loop enforcing `max_turns: 8` and `max_handoffs: 3`. |
+| **`agents/langgraph_orchestrator.py`** | **Step 5** | Orchestration callers | `rewoo_planner`, `policy_engine`, `checkpointer` | Compiles cyclic LangGraph StateGraph (`plan_node` $\to$ `policy_gate` $\to$ `execute` $\to$ `critic` $\to$ `synthesis`). |
+| **`control_plane/__init__.py`** | **Step 3** | Application boot | Submodules | Exports `policy_engine`, `manifest_registry`, `AgentManifest`, and `AgentGovernanceConfig`. |
+| **`control_plane/policy_engine.py`** | **Step 3** | `orchestrator.py`, `node_runner.py` | Redis, DB | Evaluates Redis kill-switches (`kill_switch:{agent_id}`), Meta's Rule of Two, and budget caps. |
+| **`control_plane/agents/supervisor.yaml`** | **Step 3** | `manifest_registry` | `orchestrator.py` | Master coordinator manifest: `max_turns: 8`, `max_handoffs: 4`, allowed tool `rag_search`. |
+| **`control_plane/agents/sql_analyst.yaml`** | **Step 3** | `manifest_registry` | `orchestrator.py` | Scoped SQL database engineer manifest: allowed tool `sql_query`, subscribed skill `sql-analytics`. |
+| **`control_plane/agents/remediation_agent.yaml`** | **Step 3** | `manifest_registry` | `orchestrator.py` | SRE specialist manifest: allowed tools `cloud_remediation`, `resource_delete`, subscribed skill `cloud-remediation`. |
+| **`skills/__init__.py`** | **Step 4** | Application boot | `loader.py` | Exports `skills_loader`, `SkillsLoader`, `SkillFrontmatter`, and `SkillPackage`. |
+| **`skills/loader.py`** | **Step 4** | `main.py`, `node_runner.py`, `orchestrator.py` | Filesystem (`skills.d/`) | 3-Level Progressive Disclosure loader (Catalog L1 $\to$ Instructions L2 $\to$ Sandboxed Script L3). |
+| **`skills.d/sql-analytics/SKILL.md`** | **Step 4** | `skills/loader.py` | Agent Prompts | Standard operating procedure for tenant-scoped SQL optimization and index diagnostics. |
+| **`skills.d/sql-analytics/scripts/explain_query.py`**| **Step 4 (L3)**| `skills/loader.py` | `sandbox_mcp.py` | Deterministic script executing `EXPLAIN (ANALYZE, BUFFERS)` inside the hardened Docker sandbox. |
+| **`skills.d/cloud-remediation/SKILL.md`** | **Step 4** | `skills/loader.py` | Agent Prompts | Standard operating procedure for cloud incident remediation and safe container restarts. |
+| **`skills.d/cloud-remediation/scripts/rollback_cluster.py`**| **Step 4 (L3)**| `skills/loader.py` | `sandbox_mcp.py` | Deterministic script checking health metrics and rolling back deployments inside sandbox. |
+| **`hooks/__init__.py`** | **Step 6 / 10** | Application boot | Hook modules | Unified re-exports for `lifecycle_pipeline`, `pre_tool_hook`, `post_tool_hook`, `observation_masker`. |
+| **`hooks/pre_tool.py`** | **Step 6: Pre-Hook**| `lifecycle.py` | `policy_engine.py` | JIT DB RBAC check; enforces Meta's Rule of Two blocking consequential tools if tainted. |
 | **`hooks/hitl.py`** | **Step 6b: HITL** | `orchestrator.py`, `checkpointer.py` | Redis `SETNX`, DB | Generates `HITLProposal`, pauses execution for human review, and executes auto-rollback. |
-| **`mcp/server.py`** | **Step 7: MCP Dispatch** | Client / Agent tool dispatcher | `mcp/tools.py` | Stateless JSON-RPC 2.0 `POST /mcp` server verifying mandatory `params._meta` and handling MRTR. |
-| **`mcp/tools.py`** | **Step 7: Tools** | `mcp/server.py` | Underlying services | Handlers for `sql_query`, `rag_search`, `cloud_remediation`, `run_python_sandbox`, `search_tools`. |
-| **`mcp/servers/sandbox_mcp.py`** | **Step 7b: Sandbox** | `mcp/tools.py` | Docker daemon / Subprocess | Universal Python execution primitive inside an ephemeral `--network=none` container. |
-| **`mcp/protocol.py`** | **Step 7: Protocol** | `mcp/server.py`, `mcp/client.py` | Serialization | Data schemas for JSON-RPC 2.0 requests, responses, `params._meta`, and MRTR error types. |
+| **`hooks/post_tool.py`** | **Step 10: Post-Hook**| `lifecycle.py` | Observation masker | Scrubs PII (SSN, Email, API Keys), strips image rendering tags (`![alt](url)`). |
+| **`hooks/observation_masker.py`** | **Step 10: Masking**| `hooks/post_tool.py` | Redis | Truncates tool outputs $> 3,000$ chars, saving raw payload into Redis `ref:obs:{uuid}`. |
+| **`hooks/skill_synthesizer.py`** | **Step 10b: Synthesis**| `hooks/lifecycle.py`| Filesystem (`skills.d/`) | PostToolUse hook drafting successful multi-step sandbox scripts into quarantined draft SOPs. |
+| **`hooks/lifecycle.py`** | **Step 6-10: Pipeline**| `orchestrator.py` | PreHook, PostHook, Masker | Deterministic pipeline coordinator executing PreTool $\to$ Handler $\to$ PostTool $\to$ Synthesis. |
+
+#### 2. Stateless MCP Protocol & Tool Dispatch (`mcp/`, `registry/`)
+| File Path | Execution Step | Primary Caller | Primary Callee | Concrete Responsibility & Use |
+| :--- | :---: | :--- | :--- | :--- |
+| **`mcp/__init__.py`** | **Step 7** | Application boot | Submodules | Exports `mcp_tools_manager`, `stateless_mcp_server`, `MCPClient`. |
+| **`mcp/protocol.py`** | **Step 7** | `mcp/server.py`, `mcp/client.py` | Serialization | Data schemas for JSON-RPC 2.0 requests, responses, `params._meta`, and MRTR error types. |
+| **`mcp/server.py`** | **Step 7: MCP Gateway**| External Client, Agent dispatcher | `mcp/tools.py` | Stateless JSON-RPC 2.0 `POST /mcp` server verifying mandatory `params._meta` and handling MRTR. |
+| **`mcp/tools.py`** | **Step 7: Tool Registry**| `mcp/server.py` | Underlying services | Handlers for `sql_query`, `rag_search`, `cloud_remediation`, `run_python_sandbox`, `search_tools`. |
 | **`mcp/resources.py`** | **Step 7: Resources** | App controllers | Internal systems | App-controlled read-only URI endpoints with TTL (`resource://system/policy`). |
 | **`mcp/prompts.py`** | **Step 7: Prompts** | Agent interfaces | Templates | User-controlled parameterizable templates (`incident_triage`, `sql_explainer`). |
 | **`mcp/client.py`** | **Step 7: Client** | Test suites, remote nodes | `mcp/server.py` | Dual-era client supporting both 2026 stateless JSON-RPC and legacy SSE MCP endpoints. |
-| **`registry/registry.yaml`** | **Step 8: Registry** | `registry_service.py` | MCP tools | Canonical registry holding pinned SHA-256 schema hashes and allowed roles. |
-| **`registry/registry_service.py`** | **Step 8: Integrity** | `mcp/server.py`, `node_runner.py` | `registry.yaml` | Detects schema drift (rug-pull defense) and performs BM25/keyword dynamic tool discovery. |
+| **`mcp/servers/__init__.py`** | **Step 7b** | Tool handlers | Submodules | Exports `run_python_sandbox` and `RunPythonSandboxInput`. |
+| **`mcp/servers/sandbox_mcp.py`** | **Step 7b: Sandbox** | `mcp/tools.py` | Docker daemon / Subprocess | Universal Python execution primitive inside an ephemeral `--network=none` container. |
+| **`registry/__init__.py`** | **Step 8** | Application boot | Submodules | Exports `registry_service`, `RegistryService`, `PinnedToolRecord`. |
+| **`registry/registry.yaml`** | **Step 8: Pinned Registry**| `registry_service.py` | MCP tools | Canonical registry holding pinned SHA-256 schema hashes and allowed roles. |
+| **`registry/registry_service.py`** | **Step 8: Rug-Pull Defense**| `mcp/server.py`, `node_runner.py` | `registry.yaml` | Detects schema drift (rug-pull defense) and performs BM25/keyword dynamic tool discovery. |
+
+#### 3. Resilient LLM Gateway, State Persistence & Telemetry (`gateway/`, `core/`, `evals/`)
+| File Path | Execution Step | Primary Caller | Primary Callee | Concrete Responsibility & Use |
+| :--- | :---: | :--- | :--- | :--- |
+| **`gateway/__init__.py`** | **Step 11** | Application boot | Submodules | Exports `llm_gateway`, `StructuredOutputParser`, `SafeParallelExecutor`, `jev_engine`. |
+| **`gateway/router.py`** | **Step 11: Router** | Orchestrators, Agents | Provider SDKs (LiteLLM) | Resilient LLM routing with Circuit Breaker (`CLOSED`, `OPEN`) and exponential backoff jitter. |
+| **`gateway/structured.py`** | **Step 11: Validation** | `gateway/router.py` | Pydantic models | Strict Pydantic v2 schema enforcement blocking malformed model outputs. |
+| **`gateway/parallel.py`** | **Step 11: Parallelism**| Orchestrators | `asyncio.gather` | Safe concurrent tool execution with per-tool execution timeouts and error boundaries. |
+| **`gateway/stream_accumulator.py`**| **Step 11: Stream Parsing**| SSE stream routers | In-memory buffer | Accumulates streaming deltas keyed by `tool_call_id` and `index` to prevent partial JSON parsing. |
+| **`gateway/consensus.py`** | **Step 11: Consensus** | High-stakes workflows | Multiple LLM routes | Confidence-weighted majority voting engine across multi-candidate evaluations. |
+| **`gateway/jev.py`** | **Step 11: System-One**| Fast evaluators | Local heuristics / API | Fast probabilistic reflex layer (`Choice`, `Score`, `Noul`) operating with sub-second latency. |
+| **`core/__init__.py`** | **Step 12** | Application boot | Submodules | Exports `checkpointer`, `telemetry_service`, `TokenPricingTable`. |
+| **`core/checkpointer.py`** | **Step 12: Checkpoints**| `orchestrator.py` | PostgreSQL, Redis | Dual-write state persistence ensuring crash recovery, step replay, and HITL pauses. |
+| **`core/telemetry.py`** | **Step 12: FinOps & OTel**| Orchestrator, Ingress | OpenTelemetry collector | Injects W3C `traceparent`, calculates token dollar costs, and emits GenAI trace spans. |
+| **`evals/golden_dataset.json`** | **CI Gate** | `eval_runner.py` | Test cases | Curated golden benchmark test cases (Recall, MRR, Tool Accuracy, Injection, Faithfulness). |
+| **`evals/eval_runner.py`** | **CI Gate** | CI/CD Pipelines | Retrieval, Security, Gateway | Automated Golden Dataset evaluator gating deployment on recall, accuracy, and defense. |
+
+#### 4. Production Hybrid RAG & Ingestion Subsystem (`rag/`, `security/`)
+| File Path | Execution Step | Primary Caller | Primary Callee | Concrete Responsibility & Use |
+| :--- | :---: | :--- | :--- | :--- |
+| **`security/quarantined_reader.py`**| **Step 2: Sanitization**| `stream_router.py`, Ingress | Zero-tool LLM via `gateway/router.py` | Strips hidden HTML/CSS tags, applies XML spotlighting, sets `context_tainted: True`. |
+| **`rag/__init__.py`** | **Step 9** | Application boot | Submodules | Exports `hybrid_retriever`, `cross_encoder_reranker`, `semantic_cache`. |
 | **`rag/ingest.py`** | **Step 9: Ingestion** | Ingestion pipeline | Vector store | Contextual chunking with document headers and SHA-256 content deduplication. |
-| **`rag/retriever.py`** | **Step 9: Hybrid Search** | `mcp/tools.py` | Qdrant, Postgres | Dense embeddings + Sparse BM25 merged via Reciprocal Rank Fusion ($k=60$) with ACL gates. |
+| **`rag/retriever.py`** | **Step 9: Hybrid Search**| `mcp/tools.py` | Qdrant, Postgres | Dense embeddings + Sparse BM25 merged via Reciprocal Rank Fusion ($k=60$) with ACL gates. |
 | **`rag/reranker.py`** | **Step 9: Reranking** | `rag/retriever.py` | Cross-encoder model | High-precision cross-encoder scoring stage pruning top-20 candidates down to top-5. |
 | **`rag/semantic_cache.py`** | **Step 9: Cache** | `rag/retriever.py` | Redis | Cosine similarity cache ($\ge 0.95$) enforcing source chunk citation attribution. |
-| **`hooks/post_tool.py`** | **Step 10: Post-Hook** | `lifecycle.py` | Observation masker | Scrubs PII (SSN, Email, API Keys), strips image rendering tags (`![alt](url)`). |
-| **`hooks/observation_masker.py`** | **Step 10: Masking** | `hooks/post_tool.py` | Redis | Truncates tool outputs $> 3,000$ chars, saving raw payload into Redis `ref:obs:{uuid}`. |
-| **`hooks/skill_synthesizer.py`** | **Step 10b: Synthesis** | `hooks/lifecycle.py` | Filesystem (`skills.d/`) | PostToolUse hook drafting successful multi-step sandbox scripts into quarantined draft SOPs. |
-| **`hooks/lifecycle.py`** | **Step 10: Lifecycle** | `orchestrator.py` | PreHook, PostHook, Masker | Deterministic pipeline coordinator executing PreTool $\to$ Handler $\to$ PostTool $\to$ Synthesis. |
-| **`gateway/router.py`** | **Step 11: LLM Gateway** | Orchestrators, Agents | Provider SDKs (LiteLLM) | Resilient LLM routing with Circuit Breaker (`CLOSED`, `OPEN`) and exponential backoff jitter. |
-| **`gateway/structured.py`** | **Step 11: Validation** | `gateway/router.py` | Pydantic models | Strict Pydantic v2 schema enforcement blocking malformed model outputs. |
-| **`gateway/parallel.py`** | **Step 11: Parallelism** | Orchestrators | `asyncio.gather` | Safe concurrent tool execution with per-tool execution timeouts and error boundaries. |
-| **`gateway/stream_accumulator.py`** | **Step 11: Streaming** | SSE routers | In-memory buffer | Accumulates streaming deltas keyed by `tool_call_id` and `index` to prevent partial JSON parsing. |
-| **`gateway/consensus.py`** | **Step 11: Consensus** | High-stakes workflows | Multiple LLM routes | Confidence-weighted majority voting engine across multi-candidate evaluations. |
-| **`gateway/jev.py`** | **Step 11: System-One** | Fast evaluators | Local heuristics / API | Fast probabilistic reflex layer (`Choice`, `Score`, `Noul`) operating with sub-second latency. |
-| **`core/checkpointer.py`** | **Step 12: Checkpoints** | `orchestrator.py` | PostgreSQL, Redis | Dual-write state persistence ensuring crash recovery, step replay, and HITL pauses. |
-| **`core/telemetry.py`** | **Step 12: FinOps & OTel** | Orchestrator, Ingress | OpenTelemetry collector | Injects W3C `traceparent`, calculates token dollar costs, and emits GenAI trace spans. |
-| **`evals/eval_runner.py`** | **CI/CD Gate** | CI/CD Pipelines | Retrieval, Security, Gateway | Automated Golden Dataset evaluator gating deployment on recall, accuracy, and defense. |
-| **`src/agents/supervisor.py`** | **Streaming Supervisor** | `stream_router.py` | Workers | Core streaming RAG supervisor managing worker delegations during SSE queries. |
+
+#### 5. Streaming Server-Sent Events (SSE) & Core Platform (`src/`)
+| File Path | Execution Step | Primary Caller | Primary Callee | Concrete Responsibility & Use |
+| :--- | :---: | :--- | :--- | :--- |
+| **`src/__init__.py`** | **Platform Init** | Top-level imports | Subpackages | Root package marker for `src`. |
+| **`src/main.py`** | **Application Boot**| Uvicorn / ASGI | Subsystems | Application entrypoint; manages startup/shutdown lifespan, DB pools, and registry sync. |
+| **`src/config.py`** | **Config** | All modules | Environment / `.env` | Pydantic Settings holding database URLs, Redis hosts, model keys, and app flags. |
+| **`src/api/__init__.py`** | **API Init** | `src/main.py` | API Routers | Package marker for `src/api`. |
+| **`src/api/stream_router.py`** | **Step 1: SSE Ingress**| HTTP Clients | `quarantined_reader`, `multi_agent_orchestrator` | SSE streaming endpoint (`POST /v1/agent/stream`) and orchestration router (`/v1/agent/orchestrate`). |
+| **`src/api/billing_router.py`** | **Billing Ingress** | Billing Clients | `billing_signature` | Validates HMAC-signed usage webhooks and reports token expenditures. |
+| **`src/api/eval_router.py`** | **Eval Ingress** | CI Runners | `eval_runner` | HTTP triggers for Golden Dataset evaluation and live gating metrics. |
+| **`src/api/dependencies.py`** | **Step 1: Ingress** | FastAPI Route Handlers | `auth.py` | Injects validated `AuthenticatedPrincipal`, role scopes, and rate-limiting guards. |
+| **`src/agents/__init__.py`** | **Agents Init** | Stream Router | Submodules | Exports streaming `supervisor`, `workers`, `state_machine`. |
+| **`src/agents/supervisor.py`** | **Streaming Supervisor**| `stream_router.py` | Workers | Core streaming RAG supervisor managing worker delegations during SSE queries. |
 | **`src/agents/workers.py`** | **Streaming Workers** | `src/agents/supervisor.py` | Data services | Dedicated streaming workers (`SQLWorker`, `RAGWorker`, `ActionWorker`). |
 | **`src/agents/state_machine.py`**| **Streaming FSM** | `src/agents/supervisor.py` | State transitions | Governs streaming agent state transitions (`PLANNING`, `EXECUTING`, `VERIFYING`). |
-| **`src/retrieval/pipeline.py`** | **Retrieval Pipeline** | `stream_router.py` | Vector store, BM25 | Coordinates long-context evaluation, hybrid retrieval, and CRAG recovery. |
-| **`src/crag/recovery.py`** | **CRAG Recovery** | `retrieval/pipeline.py` | Web / Search | Corrective RAG (CRAG) evaluating chunk quality and triggering fallback actions. |
-| **`src/guardrails/nli_egress.py`**| **Egress Guardrail** | `stream_router.py` | NLI evaluator | Validates generated assertions against retrieved context, ensuring verifiable citations. |
+| **`src/agents/optimizer.py`** | **Optimization** | `supervisor.py` | LLM router | Query optimizer tuning generation prompts and prompt compression. |
+| **`src/agents/tool_gateway.py`** | **Tool Gateway** | `supervisor.py` | Tools | Local streaming dispatch layer routing tool calls to handlers. |
+| **`src/agents/contracts.py`** | **Agent Contracts** | `supervisor.py` | Type annotations | Pydantic models defining input/output contracts for streaming workers. |
+| **`src/caching/__init__.py`** | **Cache Init** | Stream Router | Submodules | Exports `semantic_cache`, `context_compactor`. |
+| **`src/caching/semantic_cache.py`**| **Streaming Cache** | `stream_router.py` | Redis | Fast semantic cosine vector cache short-circuiting identical streaming queries. |
+| **`src/caching/context_compactor.py`**| **Compaction** | `stream_router.py` | In-memory buffer | Compacts long conversational context histories to prevent LLM token degradation. |
+| **`src/core/__init__.py`** | **Core Init** | Application Boot | Submodules | Exports `db_manager`, `redis_manager`, `vector_store`, `embedding_service`. |
+| **`src/core/database.py`** | **Postgres Pool** | Lifespan, Checkpointer| PostgreSQL (`asyncpg`) | Manages async SQLAlchemy engine, table creation, and connection pooling. |
+| **`src/core/redis_client.py`** | **Redis Pool** | Lifespan, Caches | Redis (`redis.asyncio`)| Manages async Redis client, connection pools, and distributed key operations. |
+| **`src/core/vector_store.py`** | **Qdrant Store** | Lifespan, Retrievers | Qdrant Client | Manages Qdrant vector database collections, HNSW indexing, and payload filtering. |
+| **`src/core/embeddings.py`** | **Embedding Service**| Ingestion, Search | FastEmbed / OpenAI | Generates dense embeddings for documents and queries with alignment checks. |
+| **`src/core/llm.py`** | **LLM Factory** | Workers, Routers | LiteLLM | Provider-agnostic LLM client factory with fallback configuration. |
+| **`src/core/observability.py`**| **Observability** | All modules | OTel / Langfuse | Captures traces, generations, spans, and latency metrics across components. |
+| **`src/crag/__init__.py`** | **CRAG Init** | Retrieval Pipeline | Submodules | Exports `crag_engine`, `crag_grader`. |
+| **`src/crag/grader.py`** | **CRAG Grader** | `crag/recovery.py` | Heuristics / LLM | Evaluates retrieved document relevance score to determine if recovery is needed. |
+| **`src/crag/recovery.py`** | **CRAG Recovery** | `retrieval/pipeline.py` | Web search fallback | Corrective RAG (CRAG) triggering fallback web search when retrieved chunks are inadequate. |
+| **`src/data_ops/__init__.py`** | **Data Ops Init** | Ingestion jobs | Submodules | Exports `ingestion_pipeline`, `blue_green_indexer`. |
+| **`src/data_ops/ingestion_pipeline.py`**| **Ingest Pipeline**| Admin / CLI | Embedding, VectorStore| Orchestrates document parsing, contextual chunking, embedding, and storage. |
+| **`src/data_ops/blue_green.py`** | **Blue/Green Indexing**| Ingestion Pipeline | Vector Store | Manages zero-downtime vector collection switching during index re-builds. |
+| **`src/data_ops/dedup.py`** | **Deduplication** | Ingestion Pipeline | Content hashing | Calculates content SHA-256 hashes to prevent re-indexing identical text passages. |
+| **`src/data_ops/tombstoning.py`**| **Tombstoning** | Admin / Data ops | Database, Vector DB | Soft-deletes expired records and purges orphaned vector embeddings. |
+| **`src/evals/__init__.py`** | **Evals Init** | CI/CD | Submodules | Exports `ci_eval_gate`, `multimodal_evaluator`. |
+| **`src/evals/ci_eval_gate.py`** | **CI Gating** | CI/CD | Retrieval, Guardrails | Asserts quality metrics meet production deployment gates before release. |
+| **`src/evals/multimodal_eval.py`**| **Multimodal Evals** | CI/CD | Vision models | Evaluates image and document diagram extraction fidelity. |
+| **`src/evals/debugging_playbooks.py`**| **Playbooks** | SRE / Ops | Logs / Traces | Provides automated runbooks for debugging latency spikes and retrieval degradation. |
+| **`src/guardrails/__init__.py`** | **Guardrails Init** | Lifespan, Stream Router| Submodules | Exports `embedding_canary`, `nli_guardrail`. |
+| **`src/guardrails/canary.py`** | **Embedding Canary** | `src/main.py` lifespan| Embedding service | Boot-time alignment check ensuring embedding models have not drifted across restarts. |
+| **`src/guardrails/nli_egress.py`**| **Egress Guardrail** | `stream_router.py` | NLI model | Verifies LLM generated answers against retrieved context to block hallucinations. |
+| **`src/retrieval/__init__.py`** | **Retrieval Init** | Stream Router | Submodules | Exports `retrieval_pipeline`, `hybrid_search`, `graph_rag_engine`. |
+| **`src/retrieval/pipeline.py`** | **Retrieval Pipeline**| `stream_router.py` | Vector store, BM25 | Coordinates long-context evaluation, hybrid retrieval, and CRAG recovery. |
+| **`src/retrieval/hybrid_search.py`**| **Hybrid Search** | `retrieval/pipeline.py`| Dense + Sparse indexes | Implements dense cosine vector search merged with sparse BM25 indexing via RRF. |
+| **`src/retrieval/reranker.py`** | **Reranking** | `retrieval/pipeline.py`| Cross-Encoder | Scores top retrieved passages with cross-encoder to select top high-precision chunks. |
+| **`src/retrieval/acl_filter.py`** | **ACL Gate** | `retrieval/pipeline.py`| PostgreSQL | Pre-filters retrieval results verifying tenant ID and user RBAC permissions live. |
+| **`src/retrieval/graph_rag.py`** | **Graph RAG** | `retrieval/pipeline.py`| In-memory Graph | In-memory knowledge graph traversing relational entity links for contextual search. |
+| **`src/retrieval/hyde_raptor.py`**| **HyDE / RAPTOR** | `retrieval/pipeline.py`| LLM + Clustering | Hypothetical Document Embeddings and recursive tree summarization for abstract queries. |
+| **`src/retrieval/long_context.py`**| **Long Context** | `stream_router.py` | Context analyzer | Evaluates document token length to route between compaction, chunking, or full context. |
+| **`src/retrieval/contextual.py`** | **Contextual Chunker**| Ingestion | LLM chunker | Enriches raw text chunks with document-level and section-level header prefixes. |
+| **`src/retrieval/router.py`** | **Retrieval Router**| `retrieval/pipeline.py`| Search engines | Dynamically selects the optimal retrieval strategy based on query intent. |
+| **`src/security/__init__.py`** | **Security Init** | Ingress | Submodules | Exports `get_current_principal`, `SecuritySanitizer`. |
+| **`src/security/auth.py`** | **Authentication** | `dependencies.py` | JWT verification | Validates Bearer JWTs, decodes audience tags, and instantiates `AuthenticatedPrincipal`. |
+| **`src/security/sanitizer.py`** | **Sanitization** | `stream_router.py` | Regex / Heuristics | Strips dangerous prompt injection vectors, script tags, and excessive punctuation. |
+| **`src/security/billing_signature.py`**| **Billing Signatures**| `billing_router.py` | HMAC SHA-256 | Generates and verifies cryptographic HMAC signatures for billing webhooks. |
+| **`src/security/context.py`** | **Security Context** | Auth middleware | Request context | ContextVar storing active tenant ID and user role across async execution threads. |
+
+#### 6. Infrastructure, Tests & Root Configuration
+| File Path | Execution Step | Primary Caller | Primary Callee | Concrete Responsibility & Use |
+| :--- | :---: | :--- | :--- | :--- |
+| **`Dockerfile`** | **Build** | Docker / CI | Multi-stage builder | Production multi-stage Docker container build packaging Python 3.12 and dependencies. |
+| **`docker-compose.yml`** | **Deployment** | Docker Compose | Containers | Orchestrates local dev/staging stack: API, PostgreSQL 16, Redis 7, Qdrant, LiteLLM, OTel. |
+| **`requirements.txt`** | **Dependencies** | `pip install` | PyPI | Pinned Python production dependencies with strict semantic versioning. |
+| **`.env.example`** | **Configuration** | Developers / DevOps | Environment | Template holding required database credentials, API keys, and port bindings. |
+| **`.gitignore`** | **Version Control** | Git | Filesystem | Excludes virtual environments, caches, SQLite DBs, and `skills.d/_drafts/`. |
+| **`.antigravityignore`** | **Tooling Config** | Antigravity CLI | Filesystem | Excludes local build and temporary directories from indexing. |
+| **`.geminiignore`** | **Tooling Config** | Gemini CLI | Filesystem | Excludes private artifacts and caches from LLM context indexing. |
+| **`AGENTS.md`** | **System Invariants**| Agents / Maintainers| Documentation | Repository contract enforcing Stateless MCP, Meta's Rule of Two, and Zero In-Memory State. |
+| **`generate_reference.py`** | **Documentation Tool**| Developer / CLI | AST introspection | Script inspecting all codebase functions and classes to generate `FUNCTIONS_REFERENCE.md`. |
+| **`docs/FUNCTIONS_REFERENCE.md`**| **Reference** | Developers | Documentation | Auto-generated function and class signature reference for all modules. |
+| **`public/.well-known/agent-card.json`**| **A2A Discovery** | External A2A clients| HTTP endpoint | A2A v1.0 standard agent discovery card declaring capabilities, tools, and endpoints. |
+| **`infra/litellm_config.yaml`** | **Gateway Config** | LiteLLM Proxy | LLM Providers | Defines primary/fallback model routing (`gpt-4o-mini`, `gpt-4o`) and API rate limits. |
+| **`infra/otel-collector-config.yaml`**| **Telemetry Config**| OpenTelemetry | Collector pipelines | Configures OTLP trace receivers, batch processors, and exporters (Langfuse/Jaeger). |
+| **`infra/sandbox-compose.yml`** | **Infra Config** | Docker Compose | Sandbox containers | Dedicated Docker Compose configuration for hardened ephemeral sandboxes. |
+| **`infra/sandbox_runner.py`** | **Sandbox Runner** | Local scripts | Docker CLI | Helper script executing ephemeral isolated containers with `--network=none`. |
+| **`tests/__init__.py`** | **Test Init** | Pytest | Test modules | Test package marker. |
+| **`tests/test_universal_primitives.py`**| **Verification**| Pytest | Primitives | 12 tests verifying Sandbox execution, timeout, dynamic discovery, RBAC, and SOP synthesis. |
+| **`tests/test_2026_enterprise_suite.py`**| **Verification**| Pytest | All 8 layers | 11 comprehensive enterprise architectural tests validating the entire production stack. |
+| **`tests/test_phase10_rag_and_edge_cases.py`**| **Verification**| Pytest | RAG Subsystem | Validates contextual chunking, RRF retrieval ($k=60$), cross-encoder reranking, and cache citations. |
+| **`tests/test_suite.py`** | **Verification** | Pytest | Security & RBAC | Validates Step 2 security sanitization, XML spotlighting, and tenant isolation. |
 
 ---
 
