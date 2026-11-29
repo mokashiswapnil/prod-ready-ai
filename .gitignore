@@ -13,6 +13,7 @@ genai_platform.db
 data/
 qdrant_storage/
 qdrant_data/
+skills.d/_drafts/
 
 # Environment variables & secrets
 .env

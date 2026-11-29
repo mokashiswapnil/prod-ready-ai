@@ -21,6 +21,7 @@ from mcp.tools import mcp_tools_manager
 from mcp.protocol import MCPMetaParams
 from gateway.router import llm_gateway
 from gateway.jev import jev_engine
+from skills.loader import skills_loader
 
 logger = logging.getLogger("agents.langgraph_engine")
 
@@ -37,6 +38,7 @@ class LangGraphAgentState(TypedDict, total=False):
     original_prompt: str
     context_tainted: bool
     user_role: str
+    loaded_tool_names: List[str]
     trace_id: Optional[str]
     plan_steps: List[Dict[str, Any]]
     current_step_index: int
@@ -196,6 +198,15 @@ class LangGraphOrchestrator:
         # Check HITL requirement
         manifest = manifest_registry.get_manifest(step.target_agent)
         hitl_threshold = manifest.hitl_threshold if manifest else "operator_only"
+
+        # Progressive Disclosure Level 2: Ingest subscribed skills if present
+        if manifest and manifest.subscribed_skills:
+            for skill_name in manifest.subscribed_skills:
+                try:
+                    skills_loader.get_skill_instructions(skill_name, user_role=state.get("user_role", "member"))
+                except Exception as skill_err:
+                    logger.warning(f"[LangGraph] Could not disclose skill '{skill_name}': {skill_err}")
+
         tool_def = mcp_tools_manager.get_tool(step.tool_name)
         is_mutating = tool_def.is_mutating if tool_def else False
 
@@ -271,12 +282,20 @@ class LangGraphOrchestrator:
         elif "remediation" in step.tool_name:
             rem_s["last_action_result"] = tool_output
 
+        # Handle dynamic tool discovery if search_tools was executed
+        loaded_tools = list(state.get("loaded_tool_names", []))
+        if step.tool_name == "search_tools" and isinstance(tool_output, dict):
+            discovered = tool_output.get("tools", [])
+            new_names = [t.get("name") for t in discovered if isinstance(t, dict) and t.get("name")]
+            loaded_tools = list(dict.fromkeys(loaded_tools + new_names))
+
         return {
             "prior_outputs": prior_outputs,
             "scratchpad": scratch,
             "sql_scope": sql_s,
             "rag_scope": rag_s,
             "remediation_scope": rem_s,
+            "loaded_tool_names": loaded_tools,
             "status": "STEP_EXECUTED"
         }
 
@@ -372,6 +391,8 @@ class LangGraphOrchestrator:
             task_id=state["task_id"],
             tenant_id=state["tenant_id"],
             user_id=state["user_id"],
+            user_role=state.get("user_role", "member"),
+            loaded_tool_names=list(state.get("loaded_tool_names", [])),
             session_id=state.get("session_id", "default_sess"),
             original_prompt=state["original_prompt"],
             context_tainted=state.get("context_tainted", False),
@@ -411,6 +432,7 @@ class LangGraphOrchestrator:
             "original_prompt": prompt,
             "context_tainted": context_tainted,
             "user_role": user_role,
+            "loaded_tool_names": [],
             "trace_id": trace_id or f"trace_{uuid.uuid4().hex[:8]}",
             "current_turn": 0,
             "max_turns": 8,

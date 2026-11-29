@@ -129,10 +129,16 @@ class TypedBlackboard(BaseModel):
     hitl_proposal: Optional[HITLProposal] = None
 
     # Security & Governance
+    user_role: str = "member"
+    loaded_tool_names: List[str] = Field(default_factory=list)
     context_tainted: bool = False
     is_completed: bool = False
     final_synthesis: Optional[str] = None
     active_agent: str = "supervisor"
+
+    def add_loaded_tools(self, tool_names: List[str]):
+        """Persists newly discovered tools without duplicates across turns."""
+        self.loaded_tool_names = list(dict.fromkeys(self.loaded_tool_names + tool_names))
 
     def record_observation(self, author: str, stage: str, observation: str, data_ref: Optional[str] = None):
         """Appends an observation to the typed blackboard timeline."""

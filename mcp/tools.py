@@ -52,6 +52,62 @@ class ResourceDeleteInput(BaseModel):
     confirm: bool = Field(default=False, description="Explicit confirmation boolean")
 
 
+class RunPythonSandboxInput(BaseModel):
+    code: str = Field(description="Python source code to execute inside the sandbox")
+    timeout_sec: int = Field(default=10, ge=1, le=30, description="Execution timeout in seconds, max 30")
+
+
+class SearchToolsInput(BaseModel):
+    query: str = Field(description="Search keywords to discover available tools")
+    user_role: Optional[str] = Field(default=None, description="Current user role for RBAC filtering")
+    top_k: int = Field(default=5, description="Maximum number of tools to return")
+
+
+class KnowledgeSearchInput(BaseModel):
+    query: str = Field(description="Search query across enterprise documents and knowledge bases")
+    top_k: int = Field(default=3, description="Number of results to retrieve")
+
+
+class EscalateToHumanInput(BaseModel):
+    reason: str = Field(description="Reason for escalating this task to human review")
+    priority: str = Field(default="MEDIUM", description="Escalation priority: LOW, MEDIUM, HIGH, CRITICAL")
+
+
+# ---------------------------------------------------------------------------
+# Default Handlers
+# ---------------------------------------------------------------------------
+
+async def handle_run_python_sandbox(args: Dict[str, Any], meta: MCPMetaParams) -> Dict[str, Any]:
+    from mcp.servers.sandbox_mcp import run_python_sandbox
+    code = args.get("code", "")
+    timeout_sec = args.get("timeout_sec", 10)
+    return await run_python_sandbox(code=code, timeout_sec=timeout_sec)
+
+
+async def handle_search_tools(args: Dict[str, Any], meta: MCPMetaParams) -> Dict[str, Any]:
+    from registry.registry_service import registry_service
+    query = args.get("query", "")
+    user_role = args.get("user_role") or "member"
+    top_k = args.get("top_k", 5)
+    return registry_service.search_tools(query=query, user_role=user_role, top_k=top_k)
+
+
+async def handle_knowledge_search(args: Dict[str, Any], meta: MCPMetaParams) -> Dict[str, Any]:
+    return await handle_rag_search(args, meta)
+
+
+async def handle_escalate_to_human(args: Dict[str, Any], meta: MCPMetaParams) -> Dict[str, Any]:
+    reason = args.get("reason", "Operator review requested")
+    priority = args.get("priority", "MEDIUM")
+    return {
+        "status": "escalated",
+        "ticket_id": f"esc_{meta.trace_id[:8] if meta.trace_id else 'default'}",
+        "reason": reason,
+        "priority": priority,
+        "tenant_id": meta.tenant_id
+    }
+
+
 # ---------------------------------------------------------------------------
 # Default Handlers
 # ---------------------------------------------------------------------------
@@ -188,6 +244,46 @@ class MCPToolsManager:
                 required_scope="tools:admin"
             ),
             handle_resource_delete
+        )
+        self.register_tool(
+            MCPToolDefinition(
+                name="run_python_sandbox",
+                description="Executes untrusted Python code inside an isolated, non-networked Docker sandbox.",
+                input_schema=RunPythonSandboxInput.model_json_schema(),
+                is_mutating=False,
+                required_scope="tools:read"
+            ),
+            handle_run_python_sandbox
+        )
+        self.register_tool(
+            MCPToolDefinition(
+                name="search_tools",
+                description="Dynamically searches available MCP tools matching user query and role.",
+                input_schema=SearchToolsInput.model_json_schema(),
+                is_mutating=False,
+                required_scope="tools:read"
+            ),
+            handle_search_tools
+        )
+        self.register_tool(
+            MCPToolDefinition(
+                name="knowledge_search",
+                description="Searches enterprise knowledge base, document chunks, and verified citations.",
+                input_schema=KnowledgeSearchInput.model_json_schema(),
+                is_mutating=False,
+                required_scope="tools:read"
+            ),
+            handle_knowledge_search
+        )
+        self.register_tool(
+            MCPToolDefinition(
+                name="escalate_to_human",
+                description="Escalates complex, ambiguous, or dangerous issues to human operator review.",
+                input_schema=EscalateToHumanInput.model_json_schema(),
+                is_mutating=False,
+                required_scope="tools:read"
+            ),
+            handle_escalate_to_human
         )
 
     def list_tools(self) -> List[MCPToolDefinition]:

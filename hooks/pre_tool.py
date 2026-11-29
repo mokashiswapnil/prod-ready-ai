@@ -87,6 +87,11 @@ class PreToolHook:
         # Rule of Two invariant:
         # If context is tainted from untrusted external sources (web scraper, email, public docs),
         # an agent MUST NOT execute consequential write/delete/network-egress actions.
+        # Core non-exfiltrating primitives (e.g. run_python_sandbox with --network=none and zero secrets)
+        # are safe to execute even when context is tainted.
+        if ctx.tool_name in ["run_python_sandbox", "search_tools", "knowledge_search"]:
+            ctx.is_consequential = False
+
         if ctx.context_tainted and ctx.is_consequential:
             logger.error(
                 f"[PreToolHook] Meta's Rule of Two VIOLATION: Tool '{ctx.tool_name}' is consequential, "

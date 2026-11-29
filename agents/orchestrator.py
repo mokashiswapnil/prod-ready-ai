@@ -18,6 +18,7 @@ from hooks.pre_tool import PreToolContext
 from mcp.tools import mcp_tools_manager
 from mcp.protocol import MCPMetaParams
 from gateway.router import llm_gateway
+from skills.loader import skills_loader
 
 logger = logging.getLogger("agents.orchestrator")
 
@@ -57,6 +58,7 @@ class MultiAgentOrchestrator:
             task_id=t_id,
             tenant_id=tenant_id,
             user_id=user_id,
+            user_role=user_role,
             session_id=s_id,
             original_prompt=prompt,
             context_tainted=context_tainted,
@@ -90,6 +92,20 @@ class MultiAgentOrchestrator:
             manifest = manifest_registry.get_manifest(step.target_agent)
             if not manifest:
                 manifest = manifest_registry.get_manifest("supervisor")
+
+            # Progressive Disclosure Level 2: Ingest subscribed skills if configured
+            if manifest and manifest.subscribed_skills:
+                for skill_name in manifest.subscribed_skills:
+                    try:
+                        sop = skills_loader.get_skill_instructions(skill_name, user_role=user_role)
+                        if not any(f"Ingested SOP for '{skill_name}'" in e.observation for e in blackboard.scratchpad):
+                            blackboard.record_observation(
+                                author=step.target_agent,
+                                stage="skill_disclosure",
+                                observation=f"Ingested SOP for '{skill_name}': Progressive Disclosure Level 2 active."
+                            )
+                    except Exception as skill_err:
+                        logger.warning(f"Could not load subscribed skill '{skill_name}': {skill_err}")
 
             # 4. Policy Engine Evaluation (Redis Kill-Switch, Cost Cap, Rule of Two)
             tool_def = mcp_tools_manager.get_tool(step.tool_name)
@@ -192,7 +208,11 @@ class MultiAgentOrchestrator:
                 )
 
                 # Route data to specialist scope
-                if step.tool_name == "sql_query":
+                if step.tool_name == "search_tools" and isinstance(hook_res.output, dict):
+                    discovered = hook_res.output.get("tools", [])
+                    new_names = [t["name"] for t in discovered if isinstance(t, dict) and "name" in t]
+                    blackboard.add_loaded_tools(new_names)
+                elif step.tool_name == "sql_query":
                     blackboard.sql.queries_generated.append(resolved_args.get("query", ""))
                     if isinstance(hook_res.output, dict) and "rows" in hook_res.output:
                         blackboard.sql.query_results.extend(hook_res.output["rows"])
@@ -218,8 +238,9 @@ class MultiAgentOrchestrator:
 
         # 10. Final Response Synthesis
         blackboard.is_completed = True
+        catalog_meta = skills_loader.get_catalog_prompt_metadata()
         synthesis_prompt = [
-            {"role": "system", "content": "Synthesize the findings from the blackboard into a cohesive enterprise answer."},
+            {"role": "system", "content": f"Synthesize the findings from the blackboard into a cohesive enterprise answer.\n\n{catalog_meta}"},
             {"role": "user", "content": f"Query: {prompt}\nObservations: {[e.observation for e in blackboard.scratchpad]}"}
         ]
         llm_res = await llm_gateway.generate(

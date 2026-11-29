@@ -8,6 +8,7 @@ from hooks.post_tool import PostToolHook, PostToolContext, PostToolResult
 from hooks.observation_masker import ObservationMasker
 from hooks.lifecycle import LifecycleHookPipeline, HookExecutionException
 from hooks.hitl import HITLAutoRollbackManager, ComprehensiveHITLProposal, hitl_manager
+from hooks.skill_synthesizer import SkillSynthesizerHook, skill_synthesizer
 
 __all__ = [
     "PreToolHook",
@@ -22,4 +23,6 @@ __all__ = [
     "HITLAutoRollbackManager",
     "ComprehensiveHITLProposal",
     "hitl_manager",
+    "SkillSynthesizerHook",
+    "skill_synthesizer",
 ]

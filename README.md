@@ -259,14 +259,86 @@ When an interviewer asks: *"Walk me through the end-to-end architecture of your 
   - Dedicated container execution profile with `network_mode: none`, `read_only: true`, `cap_drop: [ALL]`, `pids_limit: 64`, `mem_limit: 512m`, and zero production environment secrets.
 
 ### 5. Drop-In Skills Architecture (`skills.d/`) & Progressive Disclosure (`skills/`)
-- **Linux-style `skills.d/` Loader:** Scans `skills.d/<skill-name>/SKILL.md` at startup, validates YAML frontmatter (`name`, `description`, `required_scopes`, `allowed_roles`).
-- **3-Level Progressive Disclosure:**
-  - **Level 1 (Catalog):** Injects only lightweight `name` + `description` metadata into the system prompt catalog, saving context window space.
-  - **Level 2 (Instructions):** Discloses full SOP instructions dynamically only when an authorized agent invokes the skill.
-  - **Level 3 (Execution):** Executes specialized scripts in `scripts/` inside the hardened sandbox.
+
+#### ⚙️ Startup Ingestion & Discovery Mechanics (Why NOT from `import`?)
+In traditional AI applications, utilities and tools are frequently written as hardcoded Python function imports (`from my_tools import analyze_sql`). In enterprise agentic systems, this pattern fails because:
+1. **Context Window Flooding:** Ingesting dozens of detailed Standard Operating Procedures (SOPs) into the LLM system prompt on every turn consumes thousands of expensive tokens.
+2. **Coupled Deployments & In-Memory State:** Adding a new skill requires code changes, dependency conflicts, and orchestrator redeployments.
+3. **Security Invariant Bypass:** In-process Python imports share heap memory and environment secrets with the core orchestrator.
+
+Instead, `prod-ready-ai` treats skills as **Linux-style drop-in filesystem packages** located under [`skills.d/`](file:///D:/Projects/prod-ready-ai/skills.d):
+
+```text
+skills.d/
+├── sql-analytics/
+│   ├── SKILL.md                 # YAML frontmatter + Markdown Standard Operating Procedure
+│   └── scripts/
+│       └── explain_query.py     # Deterministic script executed in an isolated sandbox
+└── cloud-remediation/
+    ├── SKILL.md
+    └── scripts/
+        └── restart_pod.py
+```
+
+#### 🔄 Dual-Phase Boot Ingestion Sequence
+Skills are loaded into memory across two phases at application boot:
+1. **Phase 1 — Eager Module-Level Instantiation (`skills/loader.py`):**
+   When `skills.loader` is imported, it instantiates the singleton `skills_loader = SkillsLoader()`. Its constructor immediately runs `self.reload_skills()`, which parses [`skills.d/`](file:///D:/Projects/prod-ready-ai/skills.d), extracts YAML frontmatter, and caches parsed `SkillPackage` objects in memory.
+2. **Phase 2 — Explicit FastAPI Lifespan Boot Hook (`src/main.py`):**
+   During the FastAPI application startup (`@asynccontextmanager async def lifespan(app: FastAPI)` in [`src/main.py`](file:///D:/Projects/prod-ready-ai/src/main.py#L82-L87)), the control plane explicitly triggers `skills_loader.reload_skills()`:
+   ```python
+   # src/main.py
+   print("[CONTROL PLANE] Loading drop-in skills and GitOps manifests...")
+   skills_loader.reload_skills()
+   manifest_registry.reload_manifests()
+   registry_service.load_registry()
+   print(f"[CONTROL PLANE] Active skills: {len(skills_loader.list_skills())}")
+   ```
+   This guarantees that any newly mounted or Git-pulled skills in `skills.d/` are dynamically registered into the active catalog without needing a full server restart.
+
+#### 🪜 3-Level Progressive Disclosure Invocation Flow
+Once discovered at boot, skills are invoked during the agent lifecycle via **3 progressive disclosure tiers**:
+
+```
+┌────────────────────────────────────────────────────────┐
+│ Level 1: Catalog Prompt Ingestion (Run Start)          │
+│ skills_loader.get_catalog_prompt_metadata()            │
+│ -> Only "name + description" injected into LLM prompt  │
+└───────────────────────────┬────────────────────────────┘
+                            │ (Agent decides it requires a domain skill)
+┌───────────────────────────▼────────────────────────────┐
+│ Level 2: Dynamic SOP Instruction Disclosure            │
+│ skills_loader.get_skill_instructions(name, user_role)  │
+│ -> Re-verifies live RBAC & returns full Markdown SOP   │
+└───────────────────────────┬────────────────────────────┘
+                            │ (Agent needs to run deterministic script)
+┌───────────────────────────▼────────────────────────────┐
+│ Level 3: Sandboxed Execution Dispatch                  │
+│ skills_loader.get_script_content(name, script)         │
+│ -> Dispatched to mcp/servers/sandbox_mcp.py            │
+│ -> Ephemeral Docker container (--network=none)         │
+└────────────────────────────────────────────────────────┘
+```
+
+- **Level 1 (Lightweight Prompt Catalog):** `skills_loader.get_catalog_prompt_metadata()` injects only name and summary lines into the system prompt. Context window overhead is < 50 tokens per skill.
+- **Level 2 (JIT SOP Instruction Retrieval):** When an agent needs domain instructions, `skills_loader.get_skill_instructions(skill_name, user_role)` verifies that `user_role` is authorized in `skill.frontmatter.allowed_roles` and discloses the full SOP instructions.
+- **Level 3 (Sandboxed Script Execution):** If the skill defines automated scripts in `scripts/`, the agent never executes them locally. The script code is retrieved via `skills_loader.get_script_content(...)` and dispatched to [`run_python_sandbox`](file:///D:/Projects/prod-ready-ai/mcp/servers/sandbox_mcp.py) running inside a hardened, non-networked Docker container.
 - **Starter Skills Included:**
-  - `skills.d/sql-analytics/SKILL.md`: Tenant-scoped SQL optimization and index diagnostics.
-  - `skills.d/cloud-remediation/SKILL.md`: Cloud incident remediation, container restarts, and safe rollbacks.
+  - [`skills.d/sql-analytics/SKILL.md`](file:///D:/Projects/prod-ready-ai/skills.d/sql-analytics/SKILL.md): Tenant-scoped SQL optimization and index diagnostics.
+  - [`skills.d/cloud-remediation/SKILL.md`](file:///D:/Projects/prod-ready-ai/skills.d/cloud-remediation/SKILL.md): Cloud incident remediation, container restarts, and safe rollbacks.
+
+#### 🔌 Production In-Code Wiring & Invocation Points
+The Progressive Disclosure APIs are wired directly into orchestrator nodes and LLM prompt generation:
+1. **`LLMNodeRunner.build_system_prompt()` ([`agents/node_runner.py`](file:///D:/Projects/prod-ready-ai/agents/node_runner.py)):**
+   - Automatically calls `skills_loader.get_catalog_prompt_metadata()` to populate the Level 1 catalog header.
+   - Inspects `manifest.subscribed_skills` for the target agent (e.g., `sql_analyst` subscribing to `sql-analytics`) and dynamically appends the full Markdown SOP via `skills_loader.get_skill_instructions(skill_name, user_role)`.
+2. **Multi-Agent Orchestration Loop ([`agents/orchestrator.py`](file:///D:/Projects/prod-ready-ai/agents/orchestrator.py)):**
+   - Before executing a plan step, checks the target specialist agent manifest: if `manifest.subscribed_skills` is present, it validates RBAC and activates the SOP via `skills_loader.get_skill_instructions(...)`, recording the ingestion on the Typed Blackboard.
+   - Supplies `skills_loader.get_catalog_prompt_metadata()` to the final response synthesis prompt.
+3. **LangGraph StateGraph Engine ([`agents/langgraph_orchestrator.py`](file:///D:/Projects/prod-ready-ai/agents/langgraph_orchestrator.py)):**
+   - In `_execute_step_node`, invokes `skills_loader.get_skill_instructions(...)` to provide specialist nodes with their subscribed domain SOPs.
+4. **Verification Coverage ([`tests/test_universal_primitives.py`](file:///D:/Projects/prod-ready-ai/tests/test_universal_primitives.py)):**
+   - Validated by `test_node_runner_build_system_prompt_progressive_disclosure` ensuring Level 1 prompts contain only catalog metadata while Level 2 prompts contain the full operational instructions.
 
 ### 6. Multi-Agent Orchestration, Typed Blackboard & A2A Discovery (`agents/`, `control_plane/`)
 - **GitOps Declarative Agent Manifests (`control_plane/agents/*.yaml`):**
@@ -338,6 +410,22 @@ When an interviewer asks: *"Walk me through the end-to-end architecture of your 
 - **Jev-as-a-Judge (`JevEval` in `evals/eval_runner.py`):**
   - High-speed semantic judge scoring answer faithfulness, context relevance, and hallucination risk in the CI/CD gating pipeline.
 
+### 12. Universal Out-of-Syllabus Agent Primitives (`mcp/servers/sandbox_mcp.py`, `registry/`, `agents/state.py`)
+- **Sandboxed Python Execution (`mcp/servers/sandbox_mcp.py`):**
+  - **Universal Primitive:** Exposes `run_python_sandbox(code: str, timeout_sec: int = 10)` allowing agents to solve novel, non-standard tasks by writing and executing Python scripts rather than hardcoding narrow tools.
+  - **Hardened Ephemeral Docker Isolation:** Runs inside a fresh container with `--rm`, `--network=none`, `--read-only`, `--tmpfs /tmp:rw,noexec,nosuid,size=64m`, `--cap-drop=ALL`, `--pids-limit=64`, `--memory=256m`, `--cpus=0.5`, mounting scripts read-only (`-v {script}:/app/script.py:ro`) on `python:3.12-slim`.
+  - **Context-Window Protection:** Automatically truncates stdout to `4,000` chars and stderr to `2,000` chars with clean subprocess termination on timeout (`timeout_sec <= 30`).
+  - **Non-Exfiltrating Exemption:** Allowed to run even when `context_tainted == True` because network access is physically blocked (`--network=none`) and zero production secrets or databases are mounted.
+- **Dynamic Tool Discovery & Pinned Rug-Pull Defense (`registry/registry_service.py` & `agents/state.py`):**
+  - **Progressive Discovery:** Agents begin execution with a minimal core toolset: `CORE_TOOLS = ["run_python_sandbox", "search_tools", "knowledge_search", "escalate_to_human"]`.
+  - **Search & Live RBAC:** `search_tools(query, user_role, top_k)` queries `registry.yaml`, enforces real-time role permissions (`user_role in tool.allowed_roles`), and validates each live schema against its pinned canonical SHA-256 fingerprint to block schema rug-pulls.
+  - **Typed Deduplication Reducer:** Newly discovered tools are returned in the state delta (`{"loaded_tool_names": [...]}`) and merged into `BlackboardState["loaded_tool_names"]` via `deduplicate_tool_names` to persist seamlessly across graph turns in PostgreSQL / Redis checkpoints.
+  - **JIT Turn Re-Verification (`agents/node_runner.py`):** Candidate tools are re-verified via `policy_engine.evaluate_policy(...)` on every turn before binding schemas to LLM context (`llm.bind_tools`).
+- **Autonomous Skill Synthesis Hook (`hooks/skill_synthesizer.py`):**
+  - **PostToolUse Capture:** When a multi-step sandbox execution succeeds (`exit_code == 0`) on a novel problem, the hook extracts and sanitizes the code.
+  - **Quarantined Draft SOPs:** Saves candidate SOPs to `skills.d/_drafts/<slug>/SKILL.md` flagged `status: pending_review`.
+  - **Zero Auto-Activation:** The Linux-style `SkillsLoader` strictly ignores `_drafts/`, ensuring no synthesized SOP can execute in production without explicit operator or administrator audit and approval.
+
 ---
 
 ## 📂 Repository Directory Layout & Invocation Order
@@ -347,28 +435,41 @@ The table and tree below map each directory in the repository to its exact order
 ```text
 prod-ready-ai/
 ├── src/api/                           # [Step 1: Ingress] FastAPI SSE Streaming & REST Endpoints
+│   ├── stream_router.py               # POST /v1/agent/stream (SSE streaming) & /v1/agent/orchestrate
+│   ├── billing_router.py              # HMAC billing verification and token usage endpoints
+│   ├── eval_router.py                 # Live evaluation triggering and benchmark metrics
+│   └── dependencies.py                # Principal injection, JWT verification, and rate limiting
 ├── security/                          # [Step 2: Sanitization] Dual-LLM Quarantined Reader & XML Spotlighting
+│   └── quarantined_reader.py          # Strips hidden HTML/CSS, randomized XML spotlighting, sets context_tainted
 ├── control_plane/                     # [Step 3: Governance] Policy Engine, Kill Switches, FinOps & GitOps Manifests
-│   ├── policy_engine.py               # RBAC, Meta's Rule of Two, Kill Switch, Cost Caps
-│   └── agents/                        # GitOps Declarative Agent Manifests (supervisor, sql, remediation)
+│   ├── policy_engine.py               # RBAC, Meta's Rule of Two, Kill Switch (kill_switch:{agent_id}), Cost Caps
+│   └── agents/                        # GitOps Declarative Agent Manifests (supervisor, sql_analyst, remediation_agent)
 ├── skills/ & skills.d/                # [Step 4: SOP Catalog] 3-Level Progressive Disclosure Loader & SOPs
 │   ├── skills/loader.py               # Catalog (L1), Instructions (L2), Execution (L3)
 │   └── skills.d/                      # Drop-in domain SOPs (sql-analytics, cloud-remediation)
 ├── agents/                            # [Step 5: Planning] ReWOO Dependency Planner (#E1/#E2) & Typed Blackboard
 │   ├── blackboard.py                  # Domain-Scoped Memory Keys (sql, rag, remediation, scratchpad)
-│   ├── rewoo_planner.py               # Upfront DAG Formulation & Deterministic CRITIC Gate
-│   ├── orchestrator.py                # Bounded Multi-Agent Control Loop (max_turns: 8)
+│   ├── state.py                       # BlackboardState TypedDict & deduplicate_tool_names reducer
+│   ├── rewoo_planner.py               # Upfront DAG Formulation (#E1, #E2) & Deterministic CRITIC Gate
+│   ├── node_runner.py                 # Universal LLM Node, Dynamic Discovery, JIT RBAC Tool Binding
+│   ├── orchestrator.py                # Bounded Multi-Agent Control Loop (max_turns: 8, max_handoffs: 3)
 │   └── langgraph_orchestrator.py      # Cyclic StateGraph Engine with Checkpointing
 ├── hooks/ (pre_tool, hitl)            # [Step 6: Pre-Execution] JIT RBAC, Meta's Rule of Two & HITL Propose
 │   ├── pre_tool.py                    # JIT Authorization Check & Consequential Mutation Blocking
-│   └── hitl.py                        # Propose-Then-Commit Checkpoints & Rollback Handlers
+│   ├── hitl.py                        # Propose-Then-Commit Checkpoints & Rollback Handlers
+│   ├── skill_synthesizer.py           # PostToolUse Synthesis of Novel Successful Scripts into Draft SOPs
+│   └── lifecycle.py                   # Deterministic Hook Pipeline (PreTool -> Execute -> PostTool -> OnError)
 ├── mcp/                               # [Step 7: Tool Dispatch] Stateless MCP Server (POST /mcp) & JSON-RPC 2.0
 │   ├── protocol.py                    # params._meta (protocol_version: 2026-07-28, trace_id, tainted)
 │   ├── server.py                      # POST /mcp Gateway, MRTR Missing-Input Responses
-│   └── tools.py                       # Idempotent Tool Handlers with Redis SETNX
+│   ├── tools.py                       # Idempotent Tool Handlers with Redis SETNX (sql_query, cloud_remediation, etc.)
+│   ├── resources.py                   # App-controlled read-only URI endpoints with TTL
+│   ├── prompts.py                     # User-controlled parameterizable prompt templates
+│   ├── client.py                      # Dual-Era Stateless MCP Client
+│   └── servers/sandbox_mcp.py         # Ephemeral Hardened Docker Python Execution (--network=none)
 ├── registry/                          # [Step 8: Integrity] Pinned SHA-256 Schema Hashes (Rug-Pull Defense)
 │   ├── registry.yaml                  # Pinned Tool Schemas & Server Definitions
-│   └── registry_service.py            # Canonical Hash Verification & Semantic Discovery
+│   └── registry_service.py            # Canonical Hash Verification & Semantic Discovery (discover_top_k_tools)
 ├── rag/                               # [Step 9: Knowledge Retrieval] Production Hybrid RAG & Semantic Cache
 │   ├── retriever.py                   # Dense (pgvector/Qdrant) + Sparse BM25 + RRF (k=60) + ACL Gate
 │   ├── reranker.py                    # Cross-Encoder Top-5 Re-Ranking
@@ -381,6 +482,7 @@ prod-ready-ai/
 │   ├── router.py                      # Primary/Fallback Routing & Circuit Breakers (CLOSED/OPEN)
 │   ├── structured.py                  # Strict Pydantic v2 Schema Output Validation
 │   ├── parallel.py                    # Safe Parallel Tool Invocations with Per-Tool Timeouts
+│   ├── stream_accumulator.py          # Mid-stream chunk accumulator keyed by tool_call_id
 │   ├── consensus.py                   # Confidence-Weighted Majority Voting
 │   └── jev.py                         # System-One Probabilistic Reflex Engine (Choice, Score, Noul)
 ├── core/                              # [Step 12: Persistence & OTel] PostgreSQL/Redis Checkpointer & FinOps
@@ -389,9 +491,20 @@ prod-ready-ai/
 ├── evals/                             # [Gating Benchmark] Golden Dataset CI/CD Evaluator
 │   ├── golden_dataset.json            # Curated Gating Benchmark Cases
 │   └── eval_runner.py                 # Automated Accuracy, Recall, and Injection Gating
+├── src/                               # [Underlying Streaming RAG & Data Infrastructure]
+│   ├── agents/                        # Streaming supervisor, workers, state machine, optimizer
+│   ├── caching/                       # Semantic cache and context compactor for streaming SSE
+│   ├── core/                          # Low-level DB engine, vector store, embeddings, Redis pool
+│   ├── crag/                          # Corrective RAG (CRAG) retrieval grader and web search recovery
+│   ├── data_ops/                      # Document ingestion pipeline, blue/green vector indexing, dedup
+│   ├── guardrails/                    # Boot canary model check and NLI egress citation guardrails
+│   ├── retrieval/                     # Hybrid search, reranker, ACL filtering, GraphRAG, HyDE/RAPTOR
+│   └── security/                      # JWT auth, sanitizer, billing HMAC signature
 └── tests/                             # [Verification] Architectural & Integration Test Suites
+    ├── test_universal_primitives.py   # Universal Primitives (Sandbox, Discovery & Synthesis)
     ├── test_2026_enterprise_suite.py  # 11 Enterprise Layer Verification Tests
-    └── test_phase10_rag_and_edge_cases.py # Hybrid RAG and Edge Cases
+    ├── test_phase10_rag_and_edge_cases.py # Hybrid RAG and Edge Cases
+    └── test_suite.py                  # Step 2 Security Sanitization and RBAC Tests
 ```
 
 ---
@@ -536,11 +649,73 @@ sequenceDiagram
 | **Step 6** | `agents/rewoo_planner.py` | `hooks/pre_tool.py` | `validate()` | JIT DB RBAC check; blocks consequential mutations if `context_tainted == True`. |
 | **Step 6b** | `agents/rewoo_planner.py` | `hooks/hitl.py` & `core/checkpointer.py` | `create_hitl_proposal()` | Pauses execution, writes proposal + idempotency key to DB/Redis for operator review. |
 | **Step 7** | `agents/rewoo_planner.py` | `mcp/server.py` | `POST /mcp` (JSON-RPC 2.0) | Enforces mandatory `params._meta`; returns MRTR if arguments are missing. |
+| **Step 7b** | `mcp/tools.py` | `mcp/servers/sandbox_mcp.py` | `run_python_sandbox()` | Hardened Docker container execution (`--network=none`, zero secrets, 4k/2k output caps). |
 | **Step 8** | `mcp/server.py` | `registry/registry_service.py` | `verify_tool_hash()` | Pinned SHA-256 schema hash check against `registry.yaml` (rug-pull defense). |
+| **Step 8b** | `agents/node_runner.py` | `registry/registry_service.py` | `search_tools()` | Dynamic tool discovery with live RBAC filtering and schema integrity validation. |
 | **Step 9** | `mcp/tools.py` | `rag/retriever.py` & `semantic_cache.py` | `search_hybrid()` | Cache check ($\ge 0.95$), Dense + Sparse BM25 via RRF ($k=60$), Cross-Encoder top-5 rerank. |
 | **Step 10** | `mcp/server.py` | `hooks/post_tool.py` | `sanitize()` | Scrubs PII, strips images/URLs; masks payloads $>3,000$ chars into Redis `ref:obs:{uuid}`. |
+| **Step 10b** | `hooks/lifecycle.py` | `hooks/skill_synthesizer.py` | `process()` | Captures successful multi-step sandbox scripts into quarantined `skills.d/_drafts/` SOPs. |
 | **Step 11** | `agents/orchestrator.py` | `gateway/router.py` | `generate()` via `gateway/structured.py` | Circuit breaker failover (`gpt-4o-mini` $\to$ `gpt-4o`); Pydantic v2 schema validation. |
 | **Step 12** | `agents/orchestrator.py` | `core/telemetry.py` | `record_telemetry()` | Records TTFT/latency, calculates FinOps dollar costs, and closes OTel span. |
+
+---
+
+### 📑 Comprehensive Master File Inventory & Invocation Map
+
+Below is the exhaustive index of all source files in `prod-ready-ai`, mapping each to its execution step in the lifecycle, its direct caller, and its concrete responsibility:
+
+| File Path | Invocation Step | Primary Caller(s) | Primary Callee(s) | Concrete Responsibility & Use |
+| :--- | :---: | :--- | :--- | :--- |
+| **`src/main.py`** | **Boot / Init** | Uvicorn / ASGI Server | `skills_loader`, `db_manager`, `redis_manager`, `vector_store` | Application entrypoint; manages startup/shutdown lifespan, DB pools, and registry sync. |
+| **`src/api/stream_router.py`** | **Step 1: Ingress** | HTTP Clients / Frontend | `quarantined_reader`, `policy_engine`, `multi_agent_orchestrator` | SSE streaming endpoint (`POST /v1/agent/stream`) and orchestration router (`/v1/agent/orchestrate`). |
+| **`src/api/billing_router.py`** | **Ingress** | Billing Clients | `billing_signature` | Validates HMAC-signed usage webhooks and reports token expenditures. |
+| **`src/api/eval_router.py`** | **Admin / CI** | CI Runners | `eval_runner` | HTTP triggers for Golden Dataset evaluation and live gating metrics. |
+| **`src/api/dependencies.py`** | **Step 1: Ingress** | FastAPI Route Handlers | `auth.py` | Injects validated `AuthenticatedPrincipal`, role scopes, and rate-limiting guards. |
+| **`security/quarantined_reader.py`** | **Step 2: Sanitization** | `stream_router.py`, Ingress | Zero-tool LLM via `gateway/router.py` | Strips hidden HTML/CSS tags, applies XML spotlighting, sets `context_tainted: True`. |
+| **`control_plane/policy_engine.py`** | **Step 3: Governance** | `orchestrator.py`, `node_runner.py` | Redis, DB | Evaluates Redis kill-switches (`kill_switch:{agent_id}`), Meta's Rule of Two, and budget caps. |
+| **`control_plane/agents/*.yaml`** | **Step 3: Manifests** | `manifest_registry` | `orchestrator.py` | Declarative GitOps definitions for `supervisor`, `sql_analyst`, and `remediation_agent`. |
+| **`skills/loader.py`** | **Step 4: SOP Catalog** | `main.py`, `node_runner.py`, `orchestrator.py` | Filesystem (`skills.d/`) | 3-Level Progressive Disclosure loader (Catalog L1 $\to$ Instructions L2 $\to$ Sandboxed Script L3). |
+| **`skills.d/<slug>/SKILL.md`** | **Step 4: SOPs** | `skills/loader.py` | Agent Prompts | Domain-specific standard operating procedures (`sql-analytics`, `cloud-remediation`). |
+| **`agents/state.py`** | **Step 5: State** | `node_runner.py`, `langgraph_orchestrator.py` | Reducer functions | Defines `BlackboardState` TypedDict and `deduplicate_tool_names` reducer function. |
+| **`agents/blackboard.py`** | **Step 5: Memory** | `orchestrator.py`, `checkpointer.py` | Redis, PostgreSQL | Typed Pydantic blackboard state isolating domain keys (`sql`, `rag`, `remediation`, `scratchpad`). |
+| **`agents/rewoo_planner.py`** | **Step 5: Planning** | `orchestrator.py`, `langgraph_orchestrator.py` | `gateway/router.py` | Formulates upfront `#E1`, `#E2` DAG, replaces token arguments, and runs CRITIC evaluation. |
+| **`agents/node_runner.py`** | **Step 5: Node Execution** | Graph Workers / Orchestrators | `mcp_tools_manager`, `policy_engine`, `skills_loader` | Starts with `CORE_TOOLS`, builds progressive disclosure prompts, and evaluates JIT RBAC. |
+| **`agents/orchestrator.py`** | **Step 5: Orchestration** | `stream_router.py` | `rewoo_planner`, `lifecycle_pipeline`, `checkpointer` | Primary bounded multi-agent control loop enforcing `max_turns: 8` and `max_handoffs: 3`. |
+| **`agents/langgraph_orchestrator.py`** | **Step 5: Graph Engine** | Orchestration callers | `rewoo_planner`, `policy_engine`, `checkpointer` | Compiles cyclic LangGraph StateGraph (`plan_node` $\to$ `policy_gate` $\to$ `execute` $\to$ `critic` $\to$ `synthesis`). |
+| **`hooks/pre_tool.py`** | **Step 6: Pre-Hook** | `lifecycle.py` | `policy_engine.py` | JIT DB RBAC check; enforces Meta's Rule of Two blocking consequential tools if tainted. |
+| **`hooks/hitl.py`** | **Step 6b: HITL** | `orchestrator.py`, `checkpointer.py` | Redis `SETNX`, DB | Generates `HITLProposal`, pauses execution for human review, and executes auto-rollback. |
+| **`mcp/server.py`** | **Step 7: MCP Dispatch** | Client / Agent tool dispatcher | `mcp/tools.py` | Stateless JSON-RPC 2.0 `POST /mcp` server verifying mandatory `params._meta` and handling MRTR. |
+| **`mcp/tools.py`** | **Step 7: Tools** | `mcp/server.py` | Underlying services | Handlers for `sql_query`, `rag_search`, `cloud_remediation`, `run_python_sandbox`, `search_tools`. |
+| **`mcp/servers/sandbox_mcp.py`** | **Step 7b: Sandbox** | `mcp/tools.py` | Docker daemon / Subprocess | Universal Python execution primitive inside an ephemeral `--network=none` container. |
+| **`mcp/protocol.py`** | **Step 7: Protocol** | `mcp/server.py`, `mcp/client.py` | Serialization | Data schemas for JSON-RPC 2.0 requests, responses, `params._meta`, and MRTR error types. |
+| **`mcp/resources.py`** | **Step 7: Resources** | App controllers | Internal systems | App-controlled read-only URI endpoints with TTL (`resource://system/policy`). |
+| **`mcp/prompts.py`** | **Step 7: Prompts** | Agent interfaces | Templates | User-controlled parameterizable templates (`incident_triage`, `sql_explainer`). |
+| **`mcp/client.py`** | **Step 7: Client** | Test suites, remote nodes | `mcp/server.py` | Dual-era client supporting both 2026 stateless JSON-RPC and legacy SSE MCP endpoints. |
+| **`registry/registry.yaml`** | **Step 8: Registry** | `registry_service.py` | MCP tools | Canonical registry holding pinned SHA-256 schema hashes and allowed roles. |
+| **`registry/registry_service.py`** | **Step 8: Integrity** | `mcp/server.py`, `node_runner.py` | `registry.yaml` | Detects schema drift (rug-pull defense) and performs BM25/keyword dynamic tool discovery. |
+| **`rag/ingest.py`** | **Step 9: Ingestion** | Ingestion pipeline | Vector store | Contextual chunking with document headers and SHA-256 content deduplication. |
+| **`rag/retriever.py`** | **Step 9: Hybrid Search** | `mcp/tools.py` | Qdrant, Postgres | Dense embeddings + Sparse BM25 merged via Reciprocal Rank Fusion ($k=60$) with ACL gates. |
+| **`rag/reranker.py`** | **Step 9: Reranking** | `rag/retriever.py` | Cross-encoder model | High-precision cross-encoder scoring stage pruning top-20 candidates down to top-5. |
+| **`rag/semantic_cache.py`** | **Step 9: Cache** | `rag/retriever.py` | Redis | Cosine similarity cache ($\ge 0.95$) enforcing source chunk citation attribution. |
+| **`hooks/post_tool.py`** | **Step 10: Post-Hook** | `lifecycle.py` | Observation masker | Scrubs PII (SSN, Email, API Keys), strips image rendering tags (`![alt](url)`). |
+| **`hooks/observation_masker.py`** | **Step 10: Masking** | `hooks/post_tool.py` | Redis | Truncates tool outputs $> 3,000$ chars, saving raw payload into Redis `ref:obs:{uuid}`. |
+| **`hooks/skill_synthesizer.py`** | **Step 10b: Synthesis** | `hooks/lifecycle.py` | Filesystem (`skills.d/`) | PostToolUse hook drafting successful multi-step sandbox scripts into quarantined draft SOPs. |
+| **`hooks/lifecycle.py`** | **Step 10: Lifecycle** | `orchestrator.py` | PreHook, PostHook, Masker | Deterministic pipeline coordinator executing PreTool $\to$ Handler $\to$ PostTool $\to$ Synthesis. |
+| **`gateway/router.py`** | **Step 11: LLM Gateway** | Orchestrators, Agents | Provider SDKs (LiteLLM) | Resilient LLM routing with Circuit Breaker (`CLOSED`, `OPEN`) and exponential backoff jitter. |
+| **`gateway/structured.py`** | **Step 11: Validation** | `gateway/router.py` | Pydantic models | Strict Pydantic v2 schema enforcement blocking malformed model outputs. |
+| **`gateway/parallel.py`** | **Step 11: Parallelism** | Orchestrators | `asyncio.gather` | Safe concurrent tool execution with per-tool execution timeouts and error boundaries. |
+| **`gateway/stream_accumulator.py`** | **Step 11: Streaming** | SSE routers | In-memory buffer | Accumulates streaming deltas keyed by `tool_call_id` and `index` to prevent partial JSON parsing. |
+| **`gateway/consensus.py`** | **Step 11: Consensus** | High-stakes workflows | Multiple LLM routes | Confidence-weighted majority voting engine across multi-candidate evaluations. |
+| **`gateway/jev.py`** | **Step 11: System-One** | Fast evaluators | Local heuristics / API | Fast probabilistic reflex layer (`Choice`, `Score`, `Noul`) operating with sub-second latency. |
+| **`core/checkpointer.py`** | **Step 12: Checkpoints** | `orchestrator.py` | PostgreSQL, Redis | Dual-write state persistence ensuring crash recovery, step replay, and HITL pauses. |
+| **`core/telemetry.py`** | **Step 12: FinOps & OTel** | Orchestrator, Ingress | OpenTelemetry collector | Injects W3C `traceparent`, calculates token dollar costs, and emits GenAI trace spans. |
+| **`evals/eval_runner.py`** | **CI/CD Gate** | CI/CD Pipelines | Retrieval, Security, Gateway | Automated Golden Dataset evaluator gating deployment on recall, accuracy, and defense. |
+| **`src/agents/supervisor.py`** | **Streaming Supervisor** | `stream_router.py` | Workers | Core streaming RAG supervisor managing worker delegations during SSE queries. |
+| **`src/agents/workers.py`** | **Streaming Workers** | `src/agents/supervisor.py` | Data services | Dedicated streaming workers (`SQLWorker`, `RAGWorker`, `ActionWorker`). |
+| **`src/agents/state_machine.py`**| **Streaming FSM** | `src/agents/supervisor.py` | State transitions | Governs streaming agent state transitions (`PLANNING`, `EXECUTING`, `VERIFYING`). |
+| **`src/retrieval/pipeline.py`** | **Retrieval Pipeline** | `stream_router.py` | Vector store, BM25 | Coordinates long-context evaluation, hybrid retrieval, and CRAG recovery. |
+| **`src/crag/recovery.py`** | **CRAG Recovery** | `retrieval/pipeline.py` | Web / Search | Corrective RAG (CRAG) evaluating chunk quality and triggering fallback actions. |
+| **`src/guardrails/nli_egress.py`**| **Egress Guardrail** | `stream_router.py` | NLI evaluator | Validates generated assertions against retrieved context, ensuring verifiable citations. |
 
 ---
 
@@ -798,11 +973,41 @@ flowchart TD
 
 ---
 
-#### 5. `agents/__init__.py` — Unified Public Package Interface
+#### 5. `agents/state.py` — TypedDict State Schema & Deduplication Reducer
+* **Role:** Defines the typed dictionary interface (`BlackboardState`) for cyclic graph nodes and state deduplication reducers.
+* **Key Classes & Functions:** `BlackboardState`, `deduplicate_tool_names`.
+* **Who Invokes It:**
+  1. `agents/node_runner.py`: Types state inputs and enforces deduplicated candidate tool sets (`CORE_TOOLS` + `loaded_tool_names`).
+  2. `agents/langgraph_orchestrator.py`: Backs the state schema across LangGraph graph transitions.
+  3. `tests/test_universal_primitives.py`: Validates order preservation and duplicate suppression across consecutive turns.
+* **Internal Execution:**
+  - `deduplicate_tool_names(a, b)`: Implements `list(dict.fromkeys((a or []) + (b or [])))` preserving initial declaration order while merging dynamically discovered tools without duplicates.
+  - `BlackboardState`: Strongly typed dictionary contract with `loaded_tool_names: Annotated[list[str], deduplicate_tool_names]`, `user_role`, `context_tainted`, `tenant_id`, and domain scopes.
+* **Output:** Deterministic, deduplicated tool persistence across PostgreSQL/Redis checkpoints.
+
+---
+
+#### 6. `agents/node_runner.py` — Universal LLM Invocation Node & JIT RBAC Tool Binder
+* **Role:** Orchestrates turn-level LLM invocations with dynamic tool discovery, progressive disclosure prompt synthesis, and live JIT RBAC enforcement.
+* **Key Classes:** `LLMNodeRunner`, `CORE_TOOLS`, and singleton instance `node_runner`.
+* **Who Invokes It:**
+  1. Graph worker nodes and control loop steps requiring schema-bound LLM invocations (`llm.bind_tools(...)`).
+  2. `tests/test_universal_primitives.py`: Validates candidate tool generation, live RBAC filtering, and state delta emission.
+* **Internal Execution:**
+  - `CORE_TOOLS`: Always begins every task with only `["run_python_sandbox", "search_tools", "knowledge_search", "escalate_to_human"]`.
+  - `build_system_prompt(base_prompt, agent_id, user_role)`: Combines Level 1 catalog metadata with Level 2 full SOP disclosure for subscribed agent skills.
+  - `filter_tools_by_live_rbac(candidate_tools, state)`: Evaluates `policy_engine.evaluate_policy(...)` on every turn for each candidate tool. Disallows any tool whose live database RBAC fails or violates Meta's Rule of Two.
+  - `execute_tool_with_state_delta(tool_name, arguments, state)`: Dispatches the tool via MCP and, when `search_tools` executes, extracts discovered tool names to emit `{"loaded_tool_names": new_names}` into the state delta for immediate availability on the next turn.
+* **Output:** Formatted OpenAI-compatible tool schemas (`{"type": "function", "function": ...}`) and state mutation deltas.
+
+---
+
+#### 7. `agents/__init__.py` — Unified Public Package Interface
 * **Role:** Clean re-exports of all orchestration primitives:
   - Exports `multi_agent_orchestrator` and `langgraph_orchestrator` for high-level execution.
   - Exports `rewoo_planner` and `critic_gate` for planning and validation.
   - Exports `TypedBlackboard` and domain scopes (`SQLScope`, `RAGScope`, `RemediationScope`) for state typing.
+  - Exports `BlackboardState`, `node_runner`, `LLMNodeRunner`, and `CORE_TOOLS`.
 
 ---
 

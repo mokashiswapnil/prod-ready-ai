@@ -100,6 +100,9 @@ class PolicyEngine:
                 )
 
         # 3. Meta's Rule of Two Enforcement
+        if ctx.tool_name in ["run_python_sandbox", "search_tools", "knowledge_search"]:
+            ctx.is_consequential = False
+
         if ctx.context_tainted and ctx.is_consequential:
             logger.error(f"[PolicyEngine] Meta's Rule of Two: Blocked consequential action '{ctx.tool_name}' on tainted context.")
             return PolicyEvaluationResult(

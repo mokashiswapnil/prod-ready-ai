@@ -49,6 +49,8 @@ class SkillsLoader:
             return
 
         for entry in os.listdir(self.skills_dir):
+            if entry.startswith("_") or entry.startswith("."):
+                continue
             skill_folder = os.path.join(self.skills_dir, entry)
             if not os.path.isdir(skill_folder):
                 continue
@@ -93,6 +95,14 @@ class SkillsLoader:
 
             except Exception as exc:
                 logger.error(f"Failed to load skill from '{entry}': {exc}", exc_info=True)
+
+    def list_skills(self) -> List[str]:
+        """Returns list of loaded skill names."""
+        return list(self._skills.keys())
+
+    def discover_skills(self) -> Dict[str, SkillPackage]:
+        """Returns map of active discovered skills."""
+        return self._skills
 
     # -----------------------------------------------------------------------
     # Progressive Disclosure Level 1: Lightweight Catalog Metadata

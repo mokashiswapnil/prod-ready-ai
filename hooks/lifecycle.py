@@ -101,6 +101,15 @@ class LifecycleHookPipeline:
             allowlisted_domains=allowlisted_domains or ["company.internal", "localhost"]
         )
         post_result = await PostToolHook.process(post_ctx)
+
+        # Optional Skill Synthesis Hook for sandboxed script executions
+        if tool_name == "run_python_sandbox":
+            try:
+                from hooks.skill_synthesizer import skill_synthesizer
+                await skill_synthesizer.process(tool_name, arguments, raw_result)
+            except Exception as synth_err:
+                logger.warning(f"[Lifecycle] Skill synthesizer warning: {synth_err}")
+
         duration_ms = (time.time() - start_time) * 1000.0
 
         # 4. Fire OnStop hooks

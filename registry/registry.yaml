@@ -1,6 +1,6 @@
 version: "1.0.0"
 registry_name: "Enterprise-GenAI-Central-Registry"
-updated_at: "2026-11-26T00:00:00Z"
+updated_at: "2026-11-29T00:00:00Z"
 
 mcp_servers:
   - id: core-internal-mcp
@@ -9,29 +9,84 @@ mcp_servers:
     protocol_version: "2026-07-28"
     status: "active"
     tools_pinned:
+      - name: "run_python_sandbox"
+        description: "Executes untrusted Python code inside an isolated, non-networked Docker sandbox."
+        sha256_hash: "bb5259b4018d2593d92757c9d15bd34283abb71e5ceeebeb08731b52c35d95b8"
+        is_mutating: false
+        required_scope: "tools:read"
+        allowed_roles:
+          - auditor
+          - member
+          - operator
+          - admin
+
+      - name: "search_tools"
+        description: "Dynamically searches available MCP tools matching user query and role."
+        sha256_hash: "02272a0c94faf1f0c9e04318ef27729257ea11a45756d7be15ae26e9530a8705"
+        is_mutating: false
+        required_scope: "tools:read"
+        allowed_roles:
+          - auditor
+          - member
+          - operator
+          - admin
+
+      - name: "knowledge_search"
+        description: "Searches enterprise knowledge base, document chunks, and verified citations."
+        sha256_hash: "e6dda532472e1029e46e1602a80215e4ea486423fd4190c9f3c8eb8b587b6765"
+        is_mutating: false
+        required_scope: "tools:read"
+        allowed_roles:
+          - member
+          - operator
+          - admin
+
+      - name: "escalate_to_human"
+        description: "Escalates complex, ambiguous, or dangerous issues to human operator review."
+        sha256_hash: "881bf0814a658a03d98cd59ab1279d9da17ebc83893045a5fa878a2daf099585"
+        is_mutating: false
+        required_scope: "tools:read"
+        allowed_roles:
+          - member
+          - operator
+          - admin
+
       - name: "sql_query"
         description: "Executes a safe read-only SQL query against the tenant database."
         sha256_hash: "b1ad797b898c85427f009fc0a34d601720cd6196c5b5802432a4812b12f5c643"
         is_mutating: false
         required_scope: "tools:read"
+        allowed_roles:
+          - member
+          - operator
+          - admin
 
       - name: "rag_search"
         description: "Performs hybrid semantic and knowledge graph search across enterprise documents."
         sha256_hash: "477a20cf7aad81c0990bae3e5221b579b9f2e0c29e9a272e1a107b5a78e38f24"
         is_mutating: false
         required_scope: "tools:read"
+        allowed_roles:
+          - member
+          - operator
+          - admin
 
       - name: "cloud_remediation"
         description: "Executes automated cloud resource remediation (restart, scale, purge)."
         sha256_hash: "b8216041f05392f16cd5538cd601acd8b491545f78a17d50265b276a2eafb1f9"
         is_mutating: true
         required_scope: "tools:admin"
+        allowed_roles:
+          - operator
+          - admin
 
       - name: "resource_delete"
         description: "Permanently deletes a cloud resource or cache entry."
         sha256_hash: "c8426c335b7d53626232b9f6cf34212a024ae42092a831fb0c1570da57b6d2eb"
         is_mutating: true
         required_scope: "tools:admin"
+        allowed_roles:
+          - admin
 
 a2a_agent_cards:
   - id: primary-cluster-card

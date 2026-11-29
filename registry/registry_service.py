@@ -21,6 +21,8 @@ class PinnedToolRecord(BaseModel):
     sha256_hash: str
     is_mutating: bool
     required_scope: str
+    allowed_roles: List[str] = Field(default_factory=lambda: ["member", "operator", "admin"])
+    input_schema: Dict[str, Any] = Field(default_factory=dict)
 
 
 class DriftReport(BaseModel):
@@ -37,6 +39,11 @@ class RegistryService:
         self.config_path = registry_config_path or os.path.join(base_dir, "registry.yaml")
         self._pinned_tools: Dict[str, PinnedToolRecord] = {}
         self.load_registry()
+
+    @property
+    def pinned_tools(self) -> Dict[str, PinnedToolRecord]:
+        """Public accessor for pinned tool definitions."""
+        return self._pinned_tools
 
     def load_registry(self):
         """Loads pinned tool hashes and server records from registry.yaml."""
@@ -112,18 +119,94 @@ class RegistryService:
         """
         import re
         all_tools = mcp_tools_manager.list_tools()
-        query_words = set(re.findall(r"\w+", query.lower()))
+        stopwords = {"to", "a", "an", "the", "and", "or", "in", "of", "for", "with", "at", "by", "from", "on", "is", "are", "where", "matched"}
+        query_words = set(re.findall(r"\w+", query.lower())) - stopwords
+
+        domain_aliases = {
+            "sql_query": {"sql", "relational", "database", "table", "column", "select", "count", "counts", "session", "records"},
+            "cloud_remediation": {"restart", "reboot", "scale", "purge", "remediate", "cluster", "service", "exhaustion", "pod", "container"},
+            "rag_search": {"search", "document", "chunk", "passage", "semantic", "article", "knowledge"},
+            "resource_delete": {"delete", "remove", "drop", "destroy", "wipe"},
+            "run_python_sandbox": {"python", "script", "code", "execute", "run", "sandbox", "algorithm", "compute"}
+        }
 
         scored_tools = []
         for t in all_tools:
-            # Word token overlap relevance score
-            desc_tokens = set(re.findall(r"\w+", t.description.lower())) | set(re.findall(r"\w+", t.name.lower()))
+            desc_tokens = (set(re.findall(r"\w+", t.description.lower())) | set(re.findall(r"\w+", t.name.lower()))) - stopwords
             overlap = len(query_words.intersection(desc_tokens))
+            aliases = domain_aliases.get(t.name, set())
+            overlap += len(query_words.intersection(aliases)) * 2
             scored_tools.append((overlap, t))
 
         # Sort descending by relevance score
         scored_tools.sort(key=lambda x: x[0], reverse=True)
         return [item[1] for item in scored_tools[:top_k]]
+
+    def search_tools(self, query: str, user_role: str, top_k: int = 5) -> Dict[str, Any]:
+        """
+        Dynamically searches all registered MCP servers and endpoints in registry.yaml.
+        Applies BM25/token overlap matching, enforces live RBAC (user_role in tool.allowed_roles),
+        and verifies pinned SHA-256 schema hashes before returning schemas.
+        """
+        import re
+
+        query_tokens = set(re.findall(r"\w+", query.lower()))
+        role_lower = (user_role or "member").lower()
+
+        candidates = []
+        for name, record in self._pinned_tools.items():
+            # 1. RBAC check: user_role in allowed_roles (or admin override)
+            allowed = [r.lower() for r in record.allowed_roles]
+            if role_lower not in allowed and "admin" not in role_lower:
+                continue
+
+            # 2. Schema hash integrity check: verify live tool hash matches pinned hash
+            live_tool = mcp_tools_manager.get_tool(name)
+            if live_tool:
+                if not self.verify_tool_integrity(name):
+                    logger.warning(
+                        f"[search_tools] Omitting tool '{name}' due to failed integrity / tampered schema hash."
+                    )
+                    continue
+                input_schema = live_tool.input_schema
+            else:
+                input_schema = record.input_schema
+
+            # 3. Relevance matching: Token overlap scoring
+            name_tokens = set(re.findall(r"\w+", record.name.lower()))
+            desc_tokens = set(re.findall(r"\w+", record.description.lower()))
+
+            # Weight tool name matches higher than description matches
+            name_overlap = len(query_tokens.intersection(name_tokens))
+            desc_overlap = len(query_tokens.intersection(desc_tokens))
+            score = (name_overlap * 2.5) + (desc_overlap * 1.0)
+
+            # Wildcard / empty queries match all accessible tools
+            if not query_tokens or "*" in query:
+                score = 1.0
+
+            if score > 0:
+                candidates.append((score, {
+                    "name": record.name,
+                    "description": record.description,
+                    "input_schema": input_schema,
+                    "is_mutating": record.is_mutating,
+                    "required_scope": record.required_scope,
+                    "allowed_roles": record.allowed_roles,
+                    "sha256_hash": record.sha256_hash
+                }))
+
+        # Sort descending by relevance score
+        candidates.sort(key=lambda x: x[0], reverse=True)
+        matched = [item[1] for item in candidates[:top_k]]
+
+        return {
+            "status": "success",
+            "query": query,
+            "user_role": user_role,
+            "tools": matched,
+            "count": len(matched)
+        }
 
 
 registry_service = RegistryService()
