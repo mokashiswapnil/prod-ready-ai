@@ -544,6 +544,130 @@ sequenceDiagram
 
 ---
 
+## 🤖 Multi-Agent Collective & Inter-Agent Communication Architecture
+
+This platform implements a **2026 Production Multi-Agent Mesh** that replaces fragile, non-deterministic conversational agent loops with typed state boundaries and compile-time dependency graphs.
+
+### 1. The Multi-Agent Roster: Declarative GitOps Manifests
+
+Agents are defined declaratively in GitOps manifests (`control_plane/agents/*.yaml`). Adding or reconfiguring an agent requires zero orchestrator code modifications:
+
+| Agent ID | Manifest Path | Role & Domain Scope | Allowed Tools | Governance Limits |
+| :--- | :--- | :--- | :--- | :--- |
+| **`supervisor`** | [control_plane/agents/supervisor.yaml](file:///D:/Projects/prod-ready-ai/control_plane/agents/supervisor.yaml) | Master coordinator; plans DAG, delegates to specialists, and synthesizes final answer. | `rag_search` | `max_turns: 8`, `max_handoffs: 3`, `cost_cap: $10.00` |
+| **`sql_analyst`** | [control_plane/agents/sql_analyst.yaml](file:///D:/Projects/prod-ready-ai/control_plane/agents/sql_analyst.yaml) | Scoped database engineer; executes read-only SQL queries and index optimizations. | `sql_query` | `max_turns: 5`, `max_handoffs: 2`, `cost_cap: $5.00` |
+| **`remediation_agent`** | [control_plane/agents/remediation_agent.yaml](file:///D:/Projects/prod-ready-ai/control_plane/agents/remediation_agent.yaml) | SRE specialist; performs infrastructure remediation (pod restarts, rollbacks). | `cloud_remediation`, `resource_delete` | `max_turns: 3`, `hitl_threshold: HIGH`, `cost_cap: $5.00` |
+| **A2A Agent Mesh** | [public/.well-known/agent-card.json](file:///D:/Projects/prod-ready-ai/public/.well-known/agent-card.json) | Compliant Agent-to-Agent (A2A v1.0) Discovery Card for external agent federation. | Dynamic endpoint discovery | Compliant A2A v1.0 JSON schema |
+
+---
+
+### 2. Why We Do NOT Use "Chat-Based" Communication Between Agents
+
+In naive frameworks (like basic AutoGen or CrewAI), agents communicate by appending conversational text back and forth:
+```
+Supervisor: "Hey SQL Agent, can you find the slow queries?"
+SQL Agent: "Sure! Here are 3 slow queries..."
+Supervisor: "Thanks! Hey Remediation Agent, what do you think?"
+Remediation Agent: "I agree with SQL Agent, let's restart the pod."
+Supervisor: "Great, thanks everyone!"
+```
+*Why this fails catastrophically in enterprise production:*
+1. **Exponential Token Bloat:** Re-sending the entire multi-agent conversational history on every turn balloons context windows to 50k+ tokens, draining budgets.
+2. **High Latency:** Every conversational back-and-forth requires a full generative LLM call ($5 \times 3\text{s} = 15\text{s}$).
+3. **Infinite Polite Loops:** Without deterministic termination, agents frequently get stuck in cycles saying *"Thank you!"*, *"You're welcome!"*, *"Glad to assist!"*.
+4. **Hallucination Cascades:** Agent B treats Agent A’s speculative reasoning as established ground truth, compounding errors.
+
+---
+
+### 3. The Two Deterministic Inter-Agent Communication Mechanisms
+
+Instead of unstructured English chatter, agents in this codebase communicate through two deterministic mechanisms:
+
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'fontSize': '16px'}}}%%
+flowchart TD
+    User["<b>Client Ingress Request</b><br/>POST /v1/agent/orchestrate"] --> Sup["<b>Supervisor Agent</b><br/>(agents/orchestrator.py)"]
+    
+    subgraph Comm1 ["Communication Mechanism 1: ReWOO Variable Passing (#E1 -> #E2)"]
+        Plan["<b>ReWOO Planner (agents/rewoo_planner.py)</b><br/>Upfront DAG: #E1 (SQL) -> #E2 (Remediation)"]
+        SQL["<b>1. sql_analyst executes #E1</b><br/>Output: {'slow_query': 'SELECT * FROM orders'}"]
+        Sub["<b>RAM Regex Substitution (0.1ms)</b><br/>rewoo_planner.resolve_step_dependencies()<br/>Replaces #E1 with JSON output in #E2 argument template"]
+        Rem["<b>2. remediation_agent executes #E2</b><br/>Receives exact output of #E1 without extra LLM round-trip"]
+        Plan --> SQL --> Sub --> Rem
+    end
+
+    subgraph Comm2 ["Communication Mechanism 2: Domain-Scoped Blackboard State"]
+        BB["<b>Central Typed Blackboard (agents/blackboard.py)</b>"]
+        SQL -.->|Writes strictly to| BBSQL["blackboard.sql.query_results"]
+        Rem -.->|Writes strictly to| BBACTION["blackboard.remediation.proposed_actions"]
+        BBSQL -.-> BB
+        BBACTION -.-> BB
+        BB -.->|Supervisor synthesizes answer from typed state| Sup
+    end
+
+    Sup --> Plan
+```
+
+#### Mechanism A: ReWOO Step Token Passing (`#E1` $\to$ `#E2`)
+When Agent B needs the output of Agent A:
+1. The **Supervisor** plans the dependency graph upfront in [agents/rewoo_planner.py](file:///D:/Projects/prod-ready-ai/agents/rewoo_planner.py):
+   - Step `#E1` is assigned to `sql_analyst`.
+   - Step `#E2` is assigned to `remediation_agent`, with argument template:
+     `{"action": "restart", "reason": "SLO breach observed: dependent on #E1"}`
+2. When `sql_analyst` finishes `#E1`, the output `{ rows: [...] }` is stored in RAM.
+3. In [agents/orchestrator.py (line 151)](file:///D:/Projects/prod-ready-ai/agents/orchestrator.py#L151):
+   ```python
+   resolved_args = rewoo_planner.resolve_step_dependencies(step, prior_outputs)
+   ```
+   Deterministic string substitution replaces `"#E1"` with the literal JSON result of Step 1 in **0.1 milliseconds**.
+4. `remediation_agent` executes with the exact parameters it needs—**zero conversational round-trips required**.
+
+#### Mechanism B: Domain-Scoped Blackboard State
+In [agents/blackboard.py](file:///D:/Projects/prod-ready-ai/agents/blackboard.py), agents write to **strictly isolated domain keys**:
+- When `sql_analyst` finishes:
+  ```python
+  blackboard.sql.queries_generated.append(query)
+  blackboard.sql.query_results.extend(rows)
+  ```
+- When `remediation_agent` finishes:
+  ```python
+  blackboard.remediation.proposed_actions.append(action)
+  ```
+- Both agents post concise structured updates to the shared `scratchpad`:
+  ```python
+  blackboard.record_observation(author="sql_analyst", stage="#E1", observation="Found 2 slow queries")
+  ```
+- The `supervisor` reads the typed blackboard fields to synthesize the final enterprise answer.
+
+---
+
+### 4. Inter-Agent Governance, Safety Invariants & Handoff Caps
+
+To prevent runaway agent loops and security vulnerabilities across agent boundaries:
+
+1. **Max Handoff Cap (`max_handoffs: 3`):**
+   In [agents/orchestrator.py (lines 82–87)](file:///D:/Projects/prod-ready-ai/agents/orchestrator.py#L82-L87):
+   ```python
+   if step.target_agent != blackboard.active_agent:
+       blackboard.handoff_count += 1
+       blackboard.active_agent = step.target_agent
+       if blackboard.handoff_count > blackboard.max_handoffs:
+           logger.warning(f"Task '{t_id}' exceeded max agent handoffs cap.")
+           break
+   ```
+   If control bounces between agents more than 3 times, the loop automatically halts.
+
+2. **Hard Turn Cap (`max_turns: 8`):**
+   The entire collective can never execute more than 8 total steps in a single user task.
+
+3. **Meta's Rule of Two Across Agents:**
+   If a research agent ingests untrusted text from an external web page or email, it marks `context_tainted: True` on the blackboard. When control passes to `remediation_agent`, [hooks/pre_tool.py](file:///D:/Projects/prod-ready-ai/hooks/pre_tool.py) **strictly blocks** any consequential write or restart tool. An untrusted prompt cannot trick another agent into mutating infrastructure.
+
+4. **Redis Emergency Kill Switch per Agent:**
+   Setting `kill_switch:sql_analyst` in Redis takes that specific agent offline instantly across all running clusters with zero downtime.
+
+---
+
 ### 🔬 Deep Dive: Every File in `agents/` — Exactly How They Are Invoked & Used
 
 The `agents/` directory is the brain of the multi-agent execution mesh. Below is the precise anatomy of every file: who calls it, what methods are executed, how data flows through it, and what it returns.
