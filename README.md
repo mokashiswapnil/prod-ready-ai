@@ -544,6 +544,152 @@ sequenceDiagram
 
 ---
 
+### 🔬 Deep Dive: Every File in `agents/` — Exactly How They Are Invoked & Used
+
+The `agents/` directory is the brain of the multi-agent execution mesh. Below is the precise anatomy of every file: who calls it, what methods are executed, how data flows through it, and what it returns.
+
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'fontSize': '15px'}}}%%
+flowchart TD
+    Client["Client / API Route<br/>(src/api/stream_router.py)"] -->|POST /v1/agent/orchestrate| Orch["<b>agents/orchestrator.py</b><br/>multi_agent_orchestrator.run()"]
+    
+    Orch -->|1. Instantiate & Initialize State| BB["<b>agents/blackboard.py</b><br/>TypedBlackboard(max_turns=8)"]
+    Orch -->|2. Formulate Upfront DAG Plan| Plan["<b>agents/rewoo_planner.py</b><br/>rewoo_planner.create_plan_for_prompt()"]
+    
+    Plan -->|Returns ReWOOStep list: #E1, #E2| Orch
+    
+    subgraph StepLoop ["Per-Step Execution Loop in orchestrator.py"]
+        Orch -->|3. Substitute #E1 output into args| Dep["rewoo_planner.resolve_step_dependencies()"]
+        Orch -->|4. Policy & Rule of Two Check| Pol["control_plane/policy_engine.py"]
+        Orch -->|5. Execute Tool via Lifecycle| Hooks["hooks/lifecycle.py & mcp/tools.py"]
+        Hooks -->|6. Append Observation & Domain Data| BB
+        Orch -->|7. Verify Output Sufficiency| Critic["<b>agents/rewoo_planner.py</b><br/>critic_gate.evaluate_step_sufficiency()"]
+        Orch -->|8. Persist Checkpoint| Check["core/checkpointer.py"]
+    end
+    
+    Orch -->|9. Synthesize Final Answer| GW["gateway/router.py (LLMGateway)"]
+    GW -->|Returns OrchestrationResult| Client
+
+    subgraph AlternativeEngine ["Alternative Graph Engine"]
+        LG["<b>agents/langgraph_orchestrator.py</b><br/>langgraph_orchestrator.run()"]
+        LG -.->|Uses same components in StateGraph| BB
+        LG -.->|Compiles plan_node, policy_gate, critic| Plan
+    end
+
+    classDef main fill:#eff6ff,stroke:#2563eb,stroke-width:2px;
+    classDef sub fill:#f0fdf4,stroke:#16a34a,stroke-width:2px;
+    class Orch,BB,Plan,LG main;
+    class Critic,Dep,Hooks,Check,GW sub;
+```
+
+---
+
+#### 1. `agents/blackboard.py` — The Central Typed Memory Container
+* **Role:** Defines the shared, strongly-typed state schema (Pydantic v2) passed across agent boundaries.
+* **Key Classes:** `TypedBlackboard`, `SQLScope`, `RAGScope`, `RemediationScope`, `ScratchpadEntry`, `HITLProposal`.
+* **Who Invokes It:**
+  1. `agents/orchestrator.py` (Line 56): Instantiates `blackboard = TypedBlackboard(...)` at the beginning of every task.
+  2. `agents/langgraph_orchestrator.py` (Line 212 & Line 363): Uses it to back the `LangGraphAgentState` TypedDict and adapts state transitions.
+  3. `core/checkpointer.py`: Serializes `blackboard.model_dump_json()` to Redis (TTL 24h) and PostgreSQL (`agent_checkpoints` table).
+* **Internal Execution:**
+  - `record_observation(author, stage, observation, data_ref)`: Appends structured timeline entries to `blackboard.scratchpad`.
+  - Scoped Domain Writing: `blackboard.sql` holds SQL-specific query strings, query execution plans, and result rows. `blackboard.rag` holds search queries and citations. `blackboard.remediation` holds target resource IDs and rollback status.
+  - Bounding Counters: Tracks `current_turn` (capped at `max_turns = 8`) and `handoff_count` (capped at `max_handoffs = 3`).
+* **Output:** A strongly validated, domain-segregated state object. **Zero raw chat arrays pass between agents.**
+
+---
+
+#### 2. `agents/rewoo_planner.py` — Upfront DAG Planner & Deterministic CRITIC Gate
+* **Role:** Decomposes user intent into an upfront Directed Acyclic Graph (DAG) using evidence tokens (`#E1`, `#E2`), substitutes dependencies in RAM, and validates step results.
+* **Key Classes:** `ReWOOPlanner`, `ReWOOStep`, `ReWOOPlan`, `DeterministicCriticGate`, and singleton instances `rewoo_planner`, `critic_gate`.
+* **Who Invokes It:**
+  1. `agents/orchestrator.py` (Line 69): Calls `rewoo_planner.create_plan_for_prompt(prompt)` to generate the execution plan before running any tools.
+  2. `agents/orchestrator.py` (Line 151): Calls `rewoo_planner.resolve_step_dependencies(step, prior_outputs)` to replace `#E1` in argument templates.
+  3. `agents/orchestrator.py` (Line 212): Calls `critic_gate.evaluate_step_sufficiency(step)` to verify that tool execution succeeded.
+  4. `agents/langgraph_orchestrator.py`: Invoked in `_plan_node()` (Line 130), `_execute_step_node()` (Line 194), and `_critic_node()` (Line 288).
+* **Internal Execution:**
+  - `create_plan_for_prompt(prompt)`: Evaluates user intent and returns a list of `ReWOOStep` objects:
+    - Step `#E1`: e.g. `sql_analyst` executing `sql_query`.
+    - Step `#E2`: e.g. `supervisor` or `remediation_agent` executing with `argument_template` referencing `"#E1"`.
+  - `resolve_step_dependencies(step, prior_outputs)`: Performs fast regex string replacement (`re.compile(r"#E\d+")`). Replaces `"#E1"` in argument dictionaries with the literal JSON result of step 1 directly in RAM (0.1ms). **No intermediate LLM call is required!**
+  - `critic_gate.evaluate_step_sufficiency(step)`: Deterministic schema validator. Checks that `step.output` is non-null, has no error status, and returned valid data without needing an open-ended conversational critique.
+* **Output:** Returns a validated `ReWOOPlan` and `CriticEvaluation`.
+
+---
+
+#### 3. `agents/orchestrator.py` — The Primary Multi-Agent Bounded Control Loop
+* **Role:** The main enterprise orchestrator coordinating the agent mesh, policy engine, lifecycle hooks, and checkpointer.
+* **Key Classes:** `MultiAgentOrchestrator`, `OrchestrationResult`, and singleton instance `multi_agent_orchestrator`.
+* **Who Invokes It:**
+  1. `src/api/stream_router.py` (Line 479): The client-facing REST/SSE endpoint `POST /v1/agent/orchestrate`:
+     ```python
+     result = await multi_agent_orchestrator.run(
+         prompt=request.prompt,
+         tenant_id=principal.tenant_id,
+         user_id=principal.user_id,
+         session_id=request.session_id,
+         user_role=principal.role,
+         context_tainted=request.context_tainted
+     )
+     ```
+  2. Integration tests in `tests/test_2026_enterprise_suite.py::test_layer6_control_plane_and_rewoo_planner`.
+* **Internal Execution (The Exact 10-Step Execution Flow):**
+  1. **Blackboard Setup:** Initializes `TypedBlackboard` and writes initial step 0 checkpoint to Redis and PostgreSQL.
+  2. **Plan Generation:** Calls `rewoo_planner.create_plan_for_prompt(prompt)` to obtain `#E1` and `#E2`.
+  3. **Turn & Handoff Bounding:** Checks `current_turn <= max_turns` (8) and `handoff_count <= max_handoffs` (3).
+  4. **GitOps Manifest Lookup:** Loads agent config from `control_plane/agents/{step.target_agent}.yaml`.
+  5. **Policy & Kill-Switch Gate:** Calls `policy_engine.evaluate_policy()`. Evaluates Redis kill switch (`kill_switch:{agent_id}`), session token budget, and Meta's Rule of Two.
+  6. **HITL Interception:** If the tool is mutating (`cloud_remediation`), calls `checkpointer.propose_hitl_action()` and immediately pauses execution (`PAUSED_FOR_HITL`).
+  7. **Variable Resolution:** Calls `rewoo_planner.resolve_step_dependencies()` to swap `#E1` with prior tool output.
+  8. **Hook-Governed Tool Dispatch:** Calls `lifecycle_pipeline.execute_with_hooks()` (runs `PreToolHook`, executes MCP tool in `mcp/tools.py`, runs `PostToolHook` PII scrubbing and observation masking).
+  9. **CRITIC Gate & Checkpoint:** Calls `critic_gate.evaluate_step_sufficiency()` and saves state to PostgreSQL/Redis.
+  10. **Final Synthesis:** Supervisor calls `llm_gateway.generate()` to synthesize findings from all blackboard observations into a clean enterprise answer.
+* **Output:** Returns `OrchestrationResult(task_id, status="COMPLETED", final_response, blackboard)`.
+
+---
+
+#### 4. `agents/langgraph_orchestrator.py` — LangGraph Cyclic StateGraph Engine
+* **Role:** Implements the same multi-agent governance using **LangGraph's cyclic StateGraph** architecture.
+* **Key Classes:** `LangGraphOrchestrator`, `LangGraphAgentState` (TypedDict), and singleton instance `langgraph_orchestrator`.
+* **Who Invokes It:**
+  - Invoked programmatically via `await langgraph_orchestrator.run(prompt, tenant_id, user_id, ...)` whenever a persistent, graph-visualized workflow or cyclic human-in-the-loop graph is needed.
+* **Internal Execution (Graph Node & Edge Lifecycle):**
+  - **`plan_node`:** Generates the ReWOO plan and initializes `plan_steps`. Unconditionally transitions to `policy_gate_node`.
+  - **`policy_gate_node`:** Evaluates governance rules.
+    - *Conditional edge `_route_after_policy`:*
+      - If permitted $\to$ `execute_step_node`.
+      - If policy violation $\to$ `END`.
+      - If all steps finished $\to$ `synthesis_node`.
+  - **`execute_step_node`:** Resolves `#E1` arguments, checks HITL pause, executes tool with lifecycle hooks, records observations to Blackboard adapter.
+    - *Conditional edge `_route_after_execution`:*
+      - If paused for HITL $\to$ `END` (status: `PAUSED_FOR_HITL`).
+      - If tool failed $\to$ `END`.
+      - If tool succeeded $\to$ `critic_node`.
+  - **`critic_node`:** Deterministic CRITIC gate checks output quality.
+    - *Conditional edge `_route_after_critic`:*
+      - If more steps remain $\to$ loops back to `policy_gate_node`.
+      - If all steps complete $\to$ `synthesis_node`.
+  - **`synthesis_node`:** Synthesizes observations via `llm_gateway.generate()` and transitions to `END`.
+* **Output:** Returns the final mutated `LangGraphAgentState` dictionary.
+
+---
+
+#### 5. `agents/__init__.py` — Unified Public Package Interface
+* **Role:** Clean re-exports of all orchestration primitives:
+  - Exports `multi_agent_orchestrator` and `langgraph_orchestrator` for high-level execution.
+  - Exports `rewoo_planner` and `critic_gate` for planning and validation.
+  - Exports `TypedBlackboard` and domain scopes (`SQLScope`, `RAGScope`, `RemediationScope`) for state typing.
+
+---
+
+#### Summary: Difference Between `agents/` and `src/agents/`
+| Directory | Architecture Spec | Purpose & Implementation |
+| :--- | :--- | :--- |
+| **`agents/`** (Root) | **2026 Production Multi-Agent Standard** | Stateless ReWOO DAG execution, GitOps manifests, Typed Blackboard state isolation, LangGraph cyclic StateGraph, and strict JIT lifecycle hooks. |
+| **`src/agents/`** | **Core Streaming RAG Supervisor** | Handles single-query streaming SSE workflows (`src/api/stream_router.py`), worker classes (`SQLWorker`, `RAGWorker`, `ActionWorker`), and state-machine transitions. |
+
+---
+
 ## 💻 For JavaScript / TypeScript Developers: The Systems Architecture Explained
 
 If you come from a Node.js, TypeScript, React, or distributed JS background, here is how the core architectural primitives map directly to concepts you already know.
