@@ -47,3 +47,4 @@ class BlackboardState(TypedDict, total=False):
     approval_prompt: Optional[str]
     proposal: Optional[Dict[str, Any]]
     trace_id: Optional[str]
+    system1_routing: Optional[Dict[str, Any]]

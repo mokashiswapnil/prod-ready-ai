@@ -14,9 +14,9 @@
 - [src/core/embeddings.py](#srccoreembeddingspy) (6 defs)
 - [src/core/llm.py](#srccorellmpy) (3 defs)
 - [src/core/observability.py](#srccoreobservabilitypy) (11 defs)
-- [src/core/redis_client.py](#srccoreredis_clientpy) (23 defs)
+- [src/core/redis_client.py](#srccoreredis_clientpy) (28 defs)
 - [src/core/vector_store.py](#srccorevector_storepy) (9 defs)
-- [src/main.py](#srcmainpy) (2 defs)
+- [src/main.py](#srcmainpy) (3 defs)
 
 ### Security & Authentication
 - [src/security/auth.py](#srcsecurityauthpy) (6 defs)
@@ -35,6 +35,7 @@
 - [src/retrieval/hybrid_search.py](#srcretrievalhybrid_searchpy) (8 defs)
 - [src/retrieval/hyde_raptor.py](#srcretrievalhyde_raptorpy) (3 defs)
 - [src/retrieval/long_context.py](#srcretrievallong_contextpy) (2 defs)
+- [src/retrieval/neo4j_graphrag.py](#srcretrievalneo4j_graphragpy) (8 defs)
 - [src/retrieval/pipeline.py](#srcretrievalpipelinepy) (1 defs)
 - [src/retrieval/reranker.py](#srcretrievalrerankerpy) (5 defs)
 - [src/retrieval/router.py](#srcretrievalrouterpy) (2 defs)
@@ -69,7 +70,7 @@
 - [src/api/billing_router.py](#srcapibilling_routerpy) (3 defs)
 - [src/api/dependencies.py](#srcapidependenciespy) (2 defs)
 - [src/api/eval_router.py](#srcapieval_routerpy) (3 defs)
-- [src/api/stream_router.py](#srcapistream_routerpy) (3 defs)
+- [src/api/stream_router.py](#srcapistream_routerpy) (11 defs)
 
 ---
 
@@ -159,7 +160,7 @@ Args:
 
 **Returns:** `None / Inferred`
 
-[Source: src/core/database.py#L119](file:///D:/Projects/prod-ready-ai/src/core/database.py#L119)
+[Source: src/core/database.py#L154](file:///D:/Projects/prod-ready-ai/src/core/database.py#L154)
 
 ---
 
@@ -183,7 +184,7 @@ Args:
 
 **Returns:** `None / Inferred`
 
-[Source: src/core/database.py#L129](file:///D:/Projects/prod-ready-ai/src/core/database.py#L129)
+[Source: src/core/database.py#L164](file:///D:/Projects/prod-ready-ai/src/core/database.py#L164)
 
 ---
 
@@ -198,7 +199,7 @@ Creates tables in database.
 
 **Returns:** `None / Inferred`
 
-[Source: src/core/database.py#L146](file:///D:/Projects/prod-ready-ai/src/core/database.py#L146)
+[Source: src/core/database.py#L181](file:///D:/Projects/prod-ready-ai/src/core/database.py#L181)
 
 ---
 
@@ -218,7 +219,7 @@ Returns:
 
 **Returns:** `AsyncGenerator[AsyncSession, None]`
 
-[Source: src/core/database.py#L156](file:///D:/Projects/prod-ready-ai/src/core/database.py#L156)
+[Source: src/core/database.py#L191](file:///D:/Projects/prod-ready-ai/src/core/database.py#L191)
 
 ---
 
@@ -739,7 +740,7 @@ JS/TS Analogy:
     - `await client.lpush(...)` -> `await redis.lpush(...)`
     - `await client.setex(...)` -> `await redis.set(key, val, 'EX', seconds)`*
 
-**Total Definitions:** 23
+**Total Definitions:** 28
 
 ### `InMemoryRedisFallback.__init__`
 
@@ -811,6 +812,29 @@ Args:
 
 ---
 
+### `InMemoryRedisFallback.set_nx`
+
+```python
+async def set_nx(self, key: str, value: str, ex: Optional[int] = None) -> bool
+```
+
+**Description:**  
+Stores value only if key does not exist (SETNX).
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `key` | `str` | Required |
+| `value` | `str` | Required |
+| `ex` | `Optional[int]` | Default: `None` |
+
+**Returns:** `bool`
+
+[Source: src/core/redis_client.py#L64](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L64)
+
+---
+
 ### `InMemoryRedisFallback.delete`
 
 ```python
@@ -831,7 +855,7 @@ Args:
 
 **Returns:** `None / Inferred`
 
-[Source: src/core/redis_client.py#L64](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L64)
+[Source: src/core/redis_client.py#L71](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L71)
 
 ---
 
@@ -860,7 +884,7 @@ Returns:
 
 **Returns:** `int`
 
-[Source: src/core/redis_client.py#L74](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L74)
+[Source: src/core/redis_client.py#L81](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L81)
 
 ---
 
@@ -891,7 +915,7 @@ Returns:
 
 **Returns:** `List[str]`
 
-[Source: src/core/redis_client.py#L90](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L90)
+[Source: src/core/redis_client.py#L97](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L97)
 
 ---
 
@@ -919,7 +943,7 @@ Args:
 
 **Returns:** `None / Inferred`
 
-[Source: src/core/redis_client.py#L107](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L107)
+[Source: src/core/redis_client.py#L114](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L114)
 
 ---
 
@@ -948,7 +972,7 @@ Returns:
 
 **Returns:** `int`
 
-[Source: src/core/redis_client.py#L127](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L127)
+[Source: src/core/redis_client.py#L134](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L134)
 
 ---
 
@@ -979,7 +1003,7 @@ Returns:
 
 **Returns:** `int`
 
-[Source: src/core/redis_client.py#L150](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L150)
+[Source: src/core/redis_client.py#L157](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L157)
 
 ---
 
@@ -1006,7 +1030,7 @@ Returns:
 
 **Returns:** `int`
 
-[Source: src/core/redis_client.py#L168](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L168)
+[Source: src/core/redis_client.py#L175](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L175)
 
 ---
 
@@ -1032,7 +1056,7 @@ Args:
 
 **Returns:** `None / Inferred`
 
-[Source: src/core/redis_client.py#L182](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L182)
+[Source: src/core/redis_client.py#L189](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L189)
 
 ---
 
@@ -1047,7 +1071,7 @@ Initializes connection state holding connection pool, loop reference, and fallba
 
 **Returns:** `None / Inferred`
 
-[Source: src/core/redis_client.py#L196](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L196)
+[Source: src/core/redis_client.py#L203](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L203)
 
 ---
 
@@ -1062,7 +1086,7 @@ Initializes the connection pool on application startup.
 
 **Returns:** `None / Inferred`
 
-[Source: src/core/redis_client.py#L205](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L205)
+[Source: src/core/redis_client.py#L212](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L212)
 
 ---
 
@@ -1077,7 +1101,7 @@ Graceful shutdown of connection pool.
 
 **Returns:** `None / Inferred`
 
-[Source: src/core/redis_client.py#L227](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L227)
+[Source: src/core/redis_client.py#L234](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L234)
 
 ---
 
@@ -1092,7 +1116,95 @@ Auto-connects to real Redis if not already connected or if event loop changed.
 
 **Returns:** `None / Inferred`
 
-[Source: src/core/redis_client.py#L245](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L245)
+[Source: src/core/redis_client.py#L252](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L252)
+
+---
+
+### `RedisManager.get`
+
+```python
+async def get(self, key: str) -> Optional[str]
+```
+
+**Description:**  
+No docstring provided.
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `key` | `str` | Required |
+
+**Returns:** `Optional[str]`
+
+[Source: src/core/redis_client.py#L264](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L264)
+
+---
+
+### `RedisManager.set`
+
+```python
+async def set(self, key: str, value: str, ex: Optional[int] = None)
+```
+
+**Description:**  
+No docstring provided.
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `key` | `str` | Required |
+| `value` | `str` | Required |
+| `ex` | `Optional[int]` | Default: `None` |
+
+**Returns:** `None / Inferred`
+
+[Source: src/core/redis_client.py#L268](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L268)
+
+---
+
+### `RedisManager.set_nx`
+
+```python
+async def set_nx(self, key: str, value: str, ex: Optional[int] = None) -> bool
+```
+
+**Description:**  
+No docstring provided.
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `key` | `str` | Required |
+| `value` | `str` | Required |
+| `ex` | `Optional[int]` | Default: `None` |
+
+**Returns:** `bool`
+
+[Source: src/core/redis_client.py#L272](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L272)
+
+---
+
+### `RedisManager.delete`
+
+```python
+async def delete(self, key: str)
+```
+
+**Description:**  
+No docstring provided.
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `key` | `str` | Required |
+
+**Returns:** `None / Inferred`
+
+[Source: src/core/redis_client.py#L279](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L279)
 
 ---
 
@@ -1110,7 +1222,7 @@ Returns:
 
 **Returns:** `Any`
 
-[Source: src/core/redis_client.py#L258](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L258)
+[Source: src/core/redis_client.py#L284](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L284)
 
 ---
 
@@ -1143,7 +1255,7 @@ Returns:
 
 **Returns:** `int`
 
-[Source: src/core/redis_client.py#L277](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L277)
+[Source: src/core/redis_client.py#L303](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L303)
 
 ---
 
@@ -1170,7 +1282,7 @@ Returns:
 
 **Returns:** `List[Dict[str, str]]`
 
-[Source: src/core/redis_client.py#L296](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L296)
+[Source: src/core/redis_client.py#L322](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L322)
 
 ---
 
@@ -1198,7 +1310,7 @@ Args:
 
 **Returns:** `None / Inferred`
 
-[Source: src/core/redis_client.py#L311](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L311)
+[Source: src/core/redis_client.py#L337](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L337)
 
 ---
 
@@ -1226,7 +1338,7 @@ Args:
 
 **Returns:** `None / Inferred`
 
-[Source: src/core/redis_client.py#L328](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L328)
+[Source: src/core/redis_client.py#L354](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L354)
 
 ---
 
@@ -1253,7 +1365,7 @@ Returns:
 
 **Returns:** `Optional[Dict[str, Any]]`
 
-[Source: src/core/redis_client.py#L341](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L341)
+[Source: src/core/redis_client.py#L367](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L367)
 
 ---
 
@@ -1277,7 +1389,7 @@ Args:
 
 **Returns:** `None / Inferred`
 
-[Source: src/core/redis_client.py#L356](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L356)
+[Source: src/core/redis_client.py#L382](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L382)
 
 ---
 
@@ -1323,7 +1435,7 @@ Returns:
 
 **Returns:** `Tuple[bool, Dict[str, Any]]`
 
-[Source: src/core/redis_client.py#L370](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L370)
+[Source: src/core/redis_client.py#L396](file:///D:/Projects/prod-ready-ai/src/core/redis_client.py#L396)
 
 ---
 
@@ -1579,7 +1691,7 @@ JS/TS Analogy:
     });
     ```*
 
-**Total Definitions:** 2
+**Total Definitions:** 3
 
 ### `lifespan`
 
@@ -1601,7 +1713,23 @@ Args:
 
 **Returns:** `None / Inferred`
 
-[Source: src/main.py#L37](file:///D:/Projects/prod-ready-ai/src/main.py#L37)
+[Source: src/main.py#L43](file:///D:/Projects/prod-ready-ai/src/main.py#L43)
+
+---
+
+### `get_agent_card`
+
+```python
+async def get_agent_card()
+```
+
+**Description:**  
+A2A v1.0 Agent Discovery Card Endpoint.
+Advertises identity, capabilities, endpoints, and progressive disclosure skills.
+
+**Returns:** `None / Inferred`
+
+[Source: src/main.py#L140](file:///D:/Projects/prod-ready-ai/src/main.py#L140)
 
 ---
 
@@ -1616,7 +1744,7 @@ Liveness and readiness probe for Kubernetes / load balancers.
 
 **Returns:** `None / Inferred`
 
-[Source: src/main.py#L126](file:///D:/Projects/prod-ready-ai/src/main.py#L126)
+[Source: src/main.py#L158](file:///D:/Projects/prod-ready-ai/src/main.py#L158)
 
 ---
 
@@ -3321,6 +3449,181 @@ Returns:
 **Returns:** `LongContextDecision`
 
 [Source: src/retrieval/long_context.py#L61](file:///D:/Projects/prod-ready-ai/src/retrieval/long_context.py#L61)
+
+---
+
+## `src/retrieval/neo4j_graphrag.py`
+<a id='srcretrievalneo4j_graphragpy'></a>
+
+*Enterprise Neo4j GraphRAG Subsystem with Cypher AST Guardrails & Schema Introspection.
+Enables agents to perform multi-hop knowledge graph reasoning, schema-constrained queries,
+and entity subgraph traversals conforming to 2026 Production Standards.*
+
+**Total Definitions:** 8
+
+### `Neo4jGraphRAG.__init__`
+
+```python
+def __init__(self, uri: Optional[str] = None, username: Optional[str] = None, password: Optional[str] = None, database: str = 'neo4j')
+```
+
+**Description:**  
+No docstring provided.
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `uri` | `Optional[str]` | Default: `None` |
+| `username` | `Optional[str]` | Default: `None` |
+| `password` | `Optional[str]` | Default: `None` |
+| `database` | `str` | Default: `'neo4j'` |
+
+**Returns:** `None / Inferred`
+
+[Source: src/retrieval/neo4j_graphrag.py#L52](file:///D:/Projects/prod-ready-ai/src/retrieval/neo4j_graphrag.py#L52)
+
+---
+
+### `Neo4jGraphRAG._init_default_enterprise_graph`
+
+```python
+def _init_default_enterprise_graph(self) -> None
+```
+
+**Description:**  
+Initializes default enterprise knowledge graph nodes for testing.
+
+**Returns:** `None`
+
+[Source: src/retrieval/neo4j_graphrag.py#L70](file:///D:/Projects/prod-ready-ai/src/retrieval/neo4j_graphrag.py#L70)
+
+---
+
+### `Neo4jGraphRAG.add_node`
+
+```python
+def add_node(self, node_id: str, labels: List[str], properties: Optional[Dict[str, Any]] = None) -> None
+```
+
+**Description:**  
+No docstring provided.
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `node_id` | `str` | Required |
+| `labels` | `List[str]` | Required |
+| `properties` | `Optional[Dict[str, Any]]` | Default: `None` |
+
+**Returns:** `None`
+
+[Source: src/retrieval/neo4j_graphrag.py#L81](file:///D:/Projects/prod-ready-ai/src/retrieval/neo4j_graphrag.py#L81)
+
+---
+
+### `Neo4jGraphRAG.add_relationship`
+
+```python
+def add_relationship(self, source_id: str, target_id: str, rel_type: str, properties: Optional[Dict[str, Any]] = None) -> None
+```
+
+**Description:**  
+No docstring provided.
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `source_id` | `str` | Required |
+| `target_id` | `str` | Required |
+| `rel_type` | `str` | Required |
+| `properties` | `Optional[Dict[str, Any]]` | Default: `None` |
+
+**Returns:** `None`
+
+[Source: src/retrieval/neo4j_graphrag.py#L84](file:///D:/Projects/prod-ready-ai/src/retrieval/neo4j_graphrag.py#L84)
+
+---
+
+### `Neo4jGraphRAG.validate_read_only_cypher`
+
+```python
+def validate_read_only_cypher(self, query: str) -> None
+```
+
+**Description:**  
+Enforces read-only Cypher semantics. Blocks mutating operations and APOC file egress.
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `query` | `str` | Required |
+
+**Returns:** `None`
+
+[Source: src/retrieval/neo4j_graphrag.py#L89](file:///D:/Projects/prod-ready-ai/src/retrieval/neo4j_graphrag.py#L89)
+
+---
+
+### `Neo4jGraphRAG.execute_cypher`
+
+```python
+async def execute_cypher(self, query: str, parameters: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
+```
+
+**Description:**  
+Executes a validated read-only Cypher query against Neo4j with parameter binding.
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `query` | `str` | Required |
+| `parameters` | `Optional[Dict[str, Any]]` | Default: `None` |
+
+**Returns:** `Dict[str, Any]`
+
+[Source: src/retrieval/neo4j_graphrag.py#L108](file:///D:/Projects/prod-ready-ai/src/retrieval/neo4j_graphrag.py#L108)
+
+---
+
+### `Neo4jGraphRAG.get_graph_schema`
+
+```python
+async def get_graph_schema(self) -> Dict[str, Any]
+```
+
+**Description:**  
+Returns graph ontology schema (labels, relationship types, and indexed keys).
+
+**Returns:** `Dict[str, Any]`
+
+[Source: src/retrieval/neo4j_graphrag.py#L151](file:///D:/Projects/prod-ready-ai/src/retrieval/neo4j_graphrag.py#L151)
+
+---
+
+### `Neo4jGraphRAG.traverse_subgraph`
+
+```python
+async def traverse_subgraph(self, seed_entity: str, max_depth: int = 2) -> Dict[str, Any]
+```
+
+**Description:**  
+Traverses multi-hop subgraph around seed entity up to max_depth.
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `seed_entity` | `str` | Required |
+| `max_depth` | `int` | Default: `2` |
+
+**Returns:** `Dict[str, Any]`
+
+[Source: src/retrieval/neo4j_graphrag.py#L168](file:///D:/Projects/prod-ready-ai/src/retrieval/neo4j_graphrag.py#L168)
 
 ---
 
@@ -5871,7 +6174,7 @@ data: ${JSON.stringify({ status: 'done' })}
     }
     ```*
 
-**Total Definitions:** 3
+**Total Definitions:** 11
 
 ### `format_sse`
 
@@ -5902,6 +6205,155 @@ Returns:
 
 ---
 
+### `_step_security_sanitization`
+
+```python
+async def _step_security_sanitization(prompt: str, session_id: str, trace_id: str) -> tuple[List[str], bool, str]
+```
+
+**Description:**  
+Step 1: Ingress Security Sanitization & PII Redaction (Module 1).
+Returns (events, is_safe, sanitized_prompt).
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `prompt` | `str` | Required |
+| `session_id` | `str` | Required |
+| `trace_id` | `str` | Required |
+
+**Returns:** `tuple[List[str], bool, str]`
+
+[Source: src/api/stream_router.py#L84](file:///D:/Projects/prod-ready-ai/src/api/stream_router.py#L84)
+
+---
+
+### `_stream_cached_response`
+
+```python
+async def _stream_cached_response(cached_text: str, session_id: str, trace_id: str, similarity: float, latency_ms: float) -> AsyncGenerator[str, None]
+```
+
+**Description:**  
+Streams a cached response in fast chunks.
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `cached_text` | `str` | Required |
+| `session_id` | `str` | Required |
+| `trace_id` | `str` | Required |
+| `similarity` | `float` | Required |
+| `latency_ms` | `float` | Required |
+
+**Returns:** `AsyncGenerator[str, None]`
+
+[Source: src/api/stream_router.py#L117](file:///D:/Projects/prod-ready-ai/src/api/stream_router.py#L117)
+
+---
+
+### `_step_retrieve_and_refine_context`
+
+```python
+async def _step_retrieve_and_refine_context(prompt: str, document_text: Optional[str], principal: AuthenticatedPrincipal, use_crag: bool, trace_id: str) -> tuple[List[str], List[str], List[Dict[str, Any]]]
+```
+
+**Description:**  
+Step 3: Long-Context Gate, Hybrid RRF Retrieval, and CRAG Recovery.
+Returns (events, refined_context, doc_metadata_items).
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `prompt` | `str` | Required |
+| `document_text` | `Optional[str]` | Required |
+| `principal` | `AuthenticatedPrincipal` | Required |
+| `use_crag` | `bool` | Required |
+| `trace_id` | `str` | Required |
+
+**Returns:** `tuple[List[str], List[str], List[Dict[str, Any]]]`
+
+[Source: src/api/stream_router.py#L140](file:///D:/Projects/prod-ready-ai/src/api/stream_router.py#L140)
+
+---
+
+### `_step_optimize_attention_layout`
+
+```python
+def _step_optimize_attention_layout(refined_context: List[str]) -> tuple[str, List[str]]
+```
+
+**Description:**  
+Step 4: Token Window Budgeting & Attention Layout Optimization.
+Prevents context length exceed errors and eliminates the U-shaped 'Lost-in-the-Middle' dip.
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `refined_context` | `List[str]` | Required |
+
+**Returns:** `tuple[str, List[str]]`
+
+[Source: src/api/stream_router.py#L211](file:///D:/Projects/prod-ready-ai/src/api/stream_router.py#L211)
+
+---
+
+### `_step_run_resilient_supervisor`
+
+```python
+async def _step_run_resilient_supervisor(prompt: str, principal: AuthenticatedPrincipal, trace_id: str) -> tuple[List[str], Optional[SupervisorExecutionResponse], bool]
+```
+
+**Description:**  
+Step 5: Resilient LLM Supervisor Execution with Exponential Backoff and Circuit Breaker.
+Returns (events, agent_res, is_paused_for_hitl).
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `prompt` | `str` | Required |
+| `principal` | `AuthenticatedPrincipal` | Required |
+| `trace_id` | `str` | Required |
+
+**Returns:** `tuple[List[str], Optional[SupervisorExecutionResponse], bool]`
+
+[Source: src/api/stream_router.py#L249](file:///D:/Projects/prod-ready-ai/src/api/stream_router.py#L249)
+
+---
+
+### `_step_verify_egress_and_stream`
+
+```python
+async def _step_verify_egress_and_stream(agent_res: SupervisorExecutionResponse, refined_context: List[str], doc_metadata_items: List[Dict[str, Any]], sanitized_prompt: str, principal: AuthenticatedPrincipal, session_id: str, trace_id: str, enable_semantic_cache: bool) -> AsyncGenerator[str, None]
+```
+
+**Description:**  
+Step 6: Egress NLI Guardrail, Citation Verification, Token Streaming & Persistence.
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `agent_res` | `SupervisorExecutionResponse` | Required |
+| `refined_context` | `List[str]` | Required |
+| `doc_metadata_items` | `List[Dict[str, Any]]` | Required |
+| `sanitized_prompt` | `str` | Required |
+| `principal` | `AuthenticatedPrincipal` | Required |
+| `session_id` | `str` | Required |
+| `trace_id` | `str` | Required |
+| `enable_semantic_cache` | `bool` | Required |
+
+**Returns:** `AsyncGenerator[str, None]`
+
+[Source: src/api/stream_router.py#L324](file:///D:/Projects/prod-ready-ai/src/api/stream_router.py#L324)
+
+---
+
 ### `stream_agent_execution`
 
 ```python
@@ -5928,7 +6380,7 @@ Args:
 
 **Returns:** `None / Inferred`
 
-[Source: src/api/stream_router.py#L80](file:///D:/Projects/prod-ready-ai/src/api/stream_router.py#L80)
+[Source: src/api/stream_router.py#L388](file:///D:/Projects/prod-ready-ai/src/api/stream_router.py#L388)
 
 ---
 
@@ -5957,6 +6409,53 @@ Raises:
 
 **Returns:** `None / Inferred`
 
-[Source: src/api/stream_router.py#L418](file:///D:/Projects/prod-ready-ai/src/api/stream_router.py#L418)
+[Source: src/api/stream_router.py#L520](file:///D:/Projects/prod-ready-ai/src/api/stream_router.py#L520)
+
+---
+
+### `orchestrate_agent_plan`
+
+```python
+async def orchestrate_agent_plan(request: OrchestrateRequest, principal: AuthenticatedPrincipal = Depends(get_current_principal))
+```
+
+**Description:**  
+2026 Bounded Multi-Agent Orchestration Endpoint.
+Executes ReWOO dependency planning, Typed Blackboard updates,
+and Policy Engine governance.
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `request` | `OrchestrateRequest` | Required |
+| `principal` | `AuthenticatedPrincipal` | Default: `Depends(get_current_principal)` |
+
+**Returns:** `None / Inferred`
+
+[Source: src/api/stream_router.py#L572](file:///D:/Projects/prod-ready-ai/src/api/stream_router.py#L572)
+
+---
+
+### `commit_or_reject_hitl_proposal`
+
+```python
+async def commit_or_reject_hitl_proposal(request: CommitProposalRequest, principal: AuthenticatedPrincipal = Depends(get_current_principal))
+```
+
+**Description:**  
+2026 Propose-Then-Commit Endpoint.
+Re-verifies live user permissions before executing mutating tools.
+
+**Parameters:**
+
+| Name | Type / Annotation | Description / Default |
+| :--- | :--- | :--- |
+| `request` | `CommitProposalRequest` | Required |
+| `principal` | `AuthenticatedPrincipal` | Default: `Depends(get_current_principal)` |
+
+**Returns:** `None / Inferred`
+
+[Source: src/api/stream_router.py#L593](file:///D:/Projects/prod-ready-ai/src/api/stream_router.py#L593)
 
 ---

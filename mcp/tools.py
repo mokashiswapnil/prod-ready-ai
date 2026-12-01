@@ -73,6 +73,17 @@ class EscalateToHumanInput(BaseModel):
     priority: str = Field(default="MEDIUM", description="Escalation priority: LOW, MEDIUM, HIGH, CRITICAL")
 
 
+class QueryNeo4jGraphInput(BaseModel):
+    query: str = Field(description="Read-only Cypher query to execute against Neo4j knowledge graph")
+    parameters: Optional[Dict[str, Any]] = Field(default=None, description="Optional Cypher query parameters")
+
+
+class BrowserFetchPageInput(BaseModel):
+    url: str = Field(description="Target HTTP/HTTPS URL to fetch and distill safely")
+    extract_markdown: bool = Field(default=True, description="Whether to distill HTML into clean Markdown")
+    max_length_chars: int = Field(default=4000, description="Max characters to extract")
+
+
 # ---------------------------------------------------------------------------
 # Default Handlers
 # ---------------------------------------------------------------------------
@@ -106,6 +117,27 @@ async def handle_escalate_to_human(args: Dict[str, Any], meta: MCPMetaParams) ->
         "priority": priority,
         "tenant_id": meta.tenant_id
     }
+
+
+async def handle_query_neo4j_graph(args: Dict[str, Any], meta: MCPMetaParams) -> Dict[str, Any]:
+    from src.retrieval.neo4j_graphrag import neo4j_graphrag
+    query = args.get("query", "")
+    parameters = args.get("parameters")
+    return await neo4j_graphrag.execute_cypher(query, parameters)
+
+
+async def handle_browser_fetch_page(args: Dict[str, Any], meta: MCPMetaParams) -> Dict[str, Any]:
+    from src.browser.browser_tool import browser_agent_tool
+    url = args.get("url", "")
+    extract_markdown = args.get("extract_markdown", True)
+    max_length_chars = args.get("max_length_chars", 4000)
+    res = await browser_agent_tool.fetch_and_distill(
+        url=url,
+        extract_markdown=extract_markdown,
+        max_length_chars=max_length_chars,
+        context_tainted=meta.context_tainted
+    )
+    return res.model_dump()
 
 
 # ---------------------------------------------------------------------------
@@ -284,6 +316,26 @@ class MCPToolsManager:
                 required_scope="tools:read"
             ),
             handle_escalate_to_human
+        )
+        self.register_tool(
+            MCPToolDefinition(
+                name="query_neo4j_graph",
+                description="Executes read-only Cypher queries against enterprise Neo4j knowledge graph.",
+                input_schema=QueryNeo4jGraphInput.model_json_schema(),
+                is_mutating=False,
+                required_scope="tools:read"
+            ),
+            handle_query_neo4j_graph
+        )
+        self.register_tool(
+            MCPToolDefinition(
+                name="browser_fetch_page",
+                description="Navigates and distills web URL contents into clean Markdown with SSRF protection.",
+                input_schema=BrowserFetchPageInput.model_json_schema(),
+                is_mutating=False,
+                required_scope="tools:read"
+            ),
+            handle_browser_fetch_page
         )
 
     def list_tools(self) -> List[MCPToolDefinition]:

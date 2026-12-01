@@ -68,6 +68,47 @@ class LifecycleHookPipeline:
                 decision=pre_decision
             )
 
+        # 1.1 Confidence-Based HITL Gate (System 1 Jev Model Risk Evaluation)
+        # Evaluates mutating tools after deterministic RBAC and Meta's Rule of Two
+        if pre_context.is_consequential:
+            from gateway.system_one_jev import system_one_gateway
+            from hooks.hitl import interrupt
+
+            tool_risk = await system_one_gateway.evaluate_tool_risk(
+                tool_name=tool_name,
+                tool_args=arguments,
+                context_tainted=pre_context.context_tainted,
+                trace_id=pre_context.token_claims.get("trace_id")
+            )
+
+            noul = tool_risk.exfiltration_risk_prob
+            blast = tool_risk.blast_radius_score
+
+            # 3-tier confidence routing:
+            # - Auto-approve when blast_radius == "read_only_safe" and exfiltration_risk.noul < 0.20
+            # - Trigger hitl.py (interrupt()) when exfiltration_risk >= 0.20 OR blast == "irreversible_financial_or_prod_change" OR (0.35 <= noul <= 0.75)
+            should_interrupt = (
+                noul >= 0.20
+                or blast == "irreversible_financial_or_prod_change"
+                or (0.35 <= noul <= 0.75)
+            )
+
+            if should_interrupt:
+                logger.warning(
+                    f"[System1:ToolGuard] Mutating tool '{tool_name}' triggered HITL interrupt: "
+                    f"exfil_noul={noul:.2f}, blast_radius={blast}"
+                )
+                await interrupt(
+                    task_id=pre_context.token_claims.get("task_id", "task_lifecycle"),
+                    tenant_id=pre_context.tenant_id,
+                    action_name=tool_name,
+                    target_resource=arguments.get("resource_id", "global_resource"),
+                    payload=arguments,
+                    permissions_touched=[pre_context.required_scope or "tools:operator"],
+                    blast_radius=blast.upper(),
+                    reason=f"System 1 Jev Risk Gate: exfiltration_prob={noul:.2f}, blast_radius={blast}"
+                )
+
         # 2. Tool Execution with Error Handling
         try:
             raw_result = await handler(tool_name, arguments)

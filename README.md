@@ -426,6 +426,59 @@ The Progressive Disclosure APIs are wired directly into orchestrator nodes and L
   - **Quarantined Draft SOPs:** Saves candidate SOPs to `skills.d/_drafts/<slug>/SKILL.md` flagged `status: pending_review`.
   - **Zero Auto-Activation:** The Linux-style `SkillsLoader` strictly ignores `_drafts/`, ensuring no synthesized SOP can execute in production without explicit operator or administrator audit and approval.
 
+### 13. Native Claude Agent SDK Runner (`agents/claude_agent_runner.py`)
+- **First-Class Claude Agent Architecture:**
+  - Implements Anthropic's native Messages API agent loop with typed Content Blocks (`tool_use`, `tool_result`, `text`).
+  - **Ephemeral Prompt Caching (`cache_control: {"type": "ephemeral"}`):** Automatically caches enterprise system instructions, SOPs, and tool definitions at breakpoints, cutting input token costs by up to 90% and latency by 80%.
+  - Integrates JIT RBAC, Meta's Rule of Two, and captures dynamic tool state deltas (`loaded_tool_names`).
+  - Native fallback simulation for offline, zero-dependency testing environments.
+
+### 14. Agent-to-Agent (A2A) Interoperability Protocol (`agents/a2a_protocol.py`)
+- **Decentralized Multi-Agent Mesh:**
+  - Standardized JSON-RPC 2.0 A2A communication envelope (`a2a.capability.discover`, `a2a.task.delegate`, `a2a.task.result`).
+  - **Hard Tenant Isolation:** Cryptographically checks tenant IDs, blocking cross-tenant peer messaging at the envelope level.
+  - **Deterministic Taint Propagation:** Automatically propagates `context_tainted: True` across multi-agent hops to uphold Meta's Rule of Two.
+  - Peer authorization filtering (controls which specialist agents may converse or delegate).
+
+### 15. Enterprise Neo4j GraphRAG with Cypher AST Guardrails (`src/retrieval/neo4j_graphrag.py`)
+- **Knowledge Graph Retrieval Subsystem:**
+  - Read-only Cypher query executor with strict AST safety checks blocking mutating statements (`CREATE`, `MERGE`, `DELETE`, `DETACH`, `SET`, `REMOVE`, `DROP`, and `APOC` file egress).
+  - Graph ontology schema introspection (`get_graph_schema()`) returning node labels, relationship types, and properties.
+  - Multi-hop entity subgraph traversals (`traverse_subgraph(seed_entity, max_depth)`).
+  - Exposed as the `query_neo4j_graph` MCP tool in `mcp/tools.py`.
+
+### 16. Browser & Web Extraction Agent Tool (`src/browser/browser_tool.py`)
+- **Sandboxed Web Extraction:**
+  - **Anti-SSRF Protection:** Validates URLs against private IP blocks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.1`) and cloud metadata endpoints (`169.254.169.254`).
+  - **DOM Distillation:** Strips noisy tags (`<script>`, `<style>`, `<svg>`, `<nav>`) and converts raw HTML into token-efficient Markdown with extracted hyperlinks.
+  - Enforces automatic context tainting (`tainted: True`) on all external web content.
+  - Exposed as the `browser_fetch_page` MCP tool in `mcp/tools.py`.
+
+### 17. Regulated Life Sciences GxP Audit Trail & HIPAA PHI Sanitizer (`src/compliance/`)
+- **21 CFR Part 11 & GxP ALCOA+ Audit Trail (`src/compliance/gxp_audit_trail.py`):**
+  - Cryptographic SHA-256 hash chaining: each log entry's hash links to the previous block: `current_hash = SHA256(prev_hash + canonical_json)`.
+  - HMAC-SHA256 digital signatures on every entry.
+  - `verify_chain_integrity()` instantly detects any deleted, inserted, or modified audit log record.
+  - Captures full model lineage (model name, deterministic seed, temperature).
+- **HIPAA 18-Element Safe Harbor PHI Sanitizer (`src/compliance/hipaa_sanitizer.py`):**
+  - Scrubs and replaces all 18 HIPAA Safe Harbor identifiers (45 CFR § 164.514(b)(2)): SSNs, MRNs, Health Plan Beneficiary IDs, patient dates, phone/fax numbers, email addresses, IP addresses, device serials/UDIs, and biometric records.
+
+### 18. TypeSafe Jev System One Ingress Fast-Path & Tool Risk Gate (`gateway/system_one_jev.py`, `gateway/intent_classifier.py`, `agents/supervisor.py`)
+- **Fast-Path Ingress Gateway (`gateway/system_one_jev.py`):**
+  - Wraps TypeSafe AI's Jev model (`typesafe-sdk[http2]`) pinned to `TYPESAFE_MODEL_VERSION="jev-1.13.0"` in `control_plane/settings.py`.
+  - Bundles multiple typed questions into single sub-200ms requests:
+    - `intent`: `Choice` (`simple_faq`, `billing_dispute`, `incident_triage`, `coding_task`).
+    - `complexity`: `Score` (`trivial_lookup`, `moderate_workflow`, `deep_multi_hop_analysis`).
+    - `prompt_injection`: `Noul` ([0.0, 1.0] calibrated probability).
+- **Supervisor Gating Rules (`agents/supervisor.py` & `gateway/intent_classifier.py`):**
+  - `prompt_injection.noul >= 0.80`: Immediately blocked with security refusal (`BLOCKED_BY_POLICY`), logging `[SYSTEM1_INJECTION_BLOCK]`.
+  - `intent == "simple_faq"` and `confidence >= 0.85`: Bypasses multi-agent planner to single-step RAG fast path (`FAST_PATH_RAG`).
+  - Stores `system1_routing` metadata in `BlackboardState["system1_routing"]`.
+- **Confidence-Based Pre-Tool HITL Gate (`hooks/lifecycle.py` & `hooks/hitl.py`):**
+  - Evaluates mutating tools with `evaluate_tool_risk(tool_name, arguments)`:
+    - Auto-approves when `blast_radius == "read_only_safe"` and `exfiltration_risk < 0.20`.
+    - Triggers `hitl.interrupt()` when `exfiltration_risk >= 0.20`, or `blast_radius == "irreversible_financial_or_prod_change"`, or model confidence is in the uncertain middle band (`0.35 <= noul <= 0.75`).
+
 ---
 
 ## 📂 Repository Directory Layout & Invocation Order
@@ -442,12 +495,16 @@ prod-ready-ai/
 ├── security/                          # [Step 2: Sanitization] Dual-LLM Quarantined Reader & XML Spotlighting
 │   └── quarantined_reader.py          # Strips hidden HTML/CSS, randomized XML spotlighting, sets context_tainted
 ├── control_plane/                     # [Step 3: Governance] Policy Engine, Kill Switches, FinOps & GitOps Manifests
+│   ├── settings.py                    # Central Pydantic BaseSettings (Pinned Jev model version, API keys, DBs)
 │   ├── policy_engine.py               # RBAC, Meta's Rule of Two, Kill Switch (kill_switch:{agent_id}), Cost Caps
 │   └── agents/                        # GitOps Declarative Agent Manifests (supervisor, sql_analyst, remediation_agent)
 ├── skills/ & skills.d/                # [Step 4: SOP Catalog] 3-Level Progressive Disclosure Loader & SOPs
 │   ├── skills/loader.py               # Catalog (L1), Instructions (L2), Execution (L3)
 │   └── skills.d/                      # Drop-in domain SOPs (sql-analytics, cloud-remediation)
 ├── agents/                            # [Step 5: Planning] ReWOO Dependency Planner (#E1/#E2) & Typed Blackboard
+│   ├── supervisor.py                  # System 1 Jev Fast-Path + System 2 ReWOO Planner Ingress Supervisor
+│   ├── a2a_protocol.py                # Standardized JSON-RPC 2.0 A2A Interoperability & Mesh Router
+│   ├── claude_agent_runner.py         # Native Claude Agent SDK Loop with Ephemeral Prompt Caching
 │   ├── blackboard.py                  # Domain-Scoped Memory Keys (sql, rag, remediation, scratchpad)
 │   ├── state.py                       # BlackboardState TypedDict & deduplicate_tool_names reducer
 │   ├── rewoo_planner.py               # Upfront DAG Formulation (#E1, #E2) & Deterministic CRITIC Gate
@@ -484,7 +541,9 @@ prod-ready-ai/
 │   ├── parallel.py                    # Safe Parallel Tool Invocations with Per-Tool Timeouts
 │   ├── stream_accumulator.py          # Mid-stream chunk accumulator keyed by tool_call_id
 │   ├── consensus.py                   # Confidence-Weighted Majority Voting
-│   └── jev.py                         # System-One Probabilistic Reflex Engine (Choice, Score, Noul)
+│   ├── jev.py                         # System-One Probabilistic Reflex Engine (Choice, Score, Noul)
+│   ├── system_one_jev.py              # Sub-200ms TypeSafe AI Jev Gateway (route_ingress, evaluate_tool_risk)
+│   └── intent_classifier.py           # Ingress Intent Classifier & Prompt Injection Short-Circuit Guardrail
 ├── core/                              # [Step 12: Persistence & OTel] PostgreSQL/Redis Checkpointer & FinOps
 │   ├── checkpointer.py                # Dual-Write State Persistence & HITL Resume
 │   └── telemetry.py                   # OTel GenAI Distributed Tracing & Exact FinOps Dollar Accounting
@@ -492,15 +551,19 @@ prod-ready-ai/
 │   ├── golden_dataset.json            # Curated Gating Benchmark Cases
 │   └── eval_runner.py                 # Automated Accuracy, Recall, and Injection Gating
 ├── src/                               # [Underlying Streaming RAG & Data Infrastructure]
+│   ├── browser/                       # Sandboxed Browser & Web Extraction with SSRF Defense (browser_tool.py)
+│   ├── compliance/                    # 21 CFR Part 11 GxP Audit Trail & HIPAA PHI Sanitizer
+│   ├── retrieval/                     # Hybrid search, reranker, ACL filtering, Neo4j GraphRAG, HyDE/RAPTOR
 │   ├── agents/                        # Streaming supervisor, workers, state machine, optimizer
 │   ├── caching/                       # Semantic cache and context compactor for streaming SSE
 │   ├── core/                          # Low-level DB engine, vector store, embeddings, Redis pool
 │   ├── crag/                          # Corrective RAG (CRAG) retrieval grader and web search recovery
 │   ├── data_ops/                      # Document ingestion pipeline, blue/green vector indexing, dedup
 │   ├── guardrails/                    # Boot canary model check and NLI egress citation guardrails
-│   ├── retrieval/                     # Hybrid search, reranker, ACL filtering, GraphRAG, HyDE/RAPTOR
 │   └── security/                      # JWT auth, sanitizer, billing HMAC signature
 └── tests/                             # [Verification] Architectural & Integration Test Suites
+    ├── test_system_one_jev.py         # TypeSafe Jev System 1 Fast-Path & Tool Guard Tests
+    ├── test_enterprise_jd_primitives.py # Claude SDK, A2A, Neo4j GraphRAG, Browser, GxP & HIPAA Tests
     ├── test_universal_primitives.py   # Universal Primitives (Sandbox, Discovery & Synthesis)
     ├── test_2026_enterprise_suite.py  # 11 Enterprise Layer Verification Tests
     ├── test_phase10_rag_and_edge_cases.py # Hybrid RAG and Edge Cases
@@ -667,14 +730,18 @@ Below is the exhaustive, 100% complete index of all files in `prod-ready-ai`, gr
 #### 1. Multi-Agent Collective, Governance & Skills (`agents/`, `control_plane/`, `hooks/`, `skills/`)
 | File Path | Execution Step | Primary Caller | Primary Callee | Concrete Responsibility & Use |
 | :--- | :---: | :--- | :--- | :--- |
-| **`agents/__init__.py`** | **Step 5** | External callers | Submodules | Unified package re-exports (`multi_agent_orchestrator`, `rewoo_planner`, `TypedBlackboard`, `node_runner`). |
-| **`agents/state.py`** | **Step 5** | `node_runner.py`, `langgraph_orchestrator.py` | Reducer | Defines `BlackboardState` TypedDict and `deduplicate_tool_names` reducer for discovered tool persistence. |
+| **`agents/__init__.py`** | **Step 5** | External callers | Submodules | Unified package re-exports (`multi_agent_orchestrator`, `rewoo_planner`, `NativeClaudeAgentRunner`, `a2a_router`, `supervisor`). |
+| **`agents/supervisor.py`** | **Step 1 / 5: Supervisor**| `stream_router.py`, Ingress | `intent_classifier.py`, `orchestrator.py` | Ingress supervisor: Jev System 1 prompt injection refusal & simple FAQ fast-path before System 2 ReWOO multi-agent planning. |
+| **`agents/a2a_protocol.py`** | **Step 5: A2A Mesh** | Specialist agents | Peer agents | Standardized JSON-RPC 2.0 A2A protocol enforcing tenant isolation, peer auth, and context taint propagation. |
+| **`agents/claude_agent_runner.py`**| **Step 5: Claude SDK** | Orchestrator, Agents | Anthropic API, MCP tools | Native Claude Agent SDK runner: Anthropic Messages tool loop with Ephemeral Prompt Caching (`cache_control`). |
+| **`agents/state.py`** | **Step 5** | `node_runner.py`, `langgraph_orchestrator.py` | Reducer | Defines `BlackboardState` TypedDict, `system1_routing` metadata, and `deduplicate_tool_names` reducer. |
 | **`agents/blackboard.py`** | **Step 5** | `orchestrator.py`, `checkpointer.py` | Redis, PostgreSQL | Typed Pydantic blackboard state isolating domain keys (`sql`, `rag`, `remediation`, `scratchpad`). |
 | **`agents/rewoo_planner.py`** | **Step 5** | `orchestrator.py`, `langgraph_orchestrator.py` | `gateway/router.py` | Formulates upfront `#E1`, `#E2` DAG, replaces token arguments in RAM, and runs CRITIC evaluation. |
 | **`agents/node_runner.py`** | **Step 5** | Graph workers, Orchestrator | `mcp_tools_manager`, `policy_engine`, `skills_loader` | Starts with `CORE_TOOLS`, builds progressive disclosure prompts, and evaluates JIT RBAC. |
 | **`agents/orchestrator.py`** | **Step 5** | `stream_router.py` | `rewoo_planner`, `lifecycle_pipeline`, `checkpointer` | Primary bounded multi-agent control loop enforcing `max_turns: 8` and `max_handoffs: 3`. |
 | **`agents/langgraph_orchestrator.py`** | **Step 5** | Orchestration callers | `rewoo_planner`, `policy_engine`, `checkpointer` | Compiles cyclic LangGraph StateGraph (`plan_node` $\to$ `policy_gate` $\to$ `execute` $\to$ `critic` $\to$ `synthesis`). |
 | **`control_plane/__init__.py`** | **Step 3** | Application boot | Submodules | Exports `policy_engine`, `manifest_registry`, `AgentManifest`, and `AgentGovernanceConfig`. |
+| **`control_plane/settings.py`** | **Step 3: Settings** | Application boot, Gateways | Environment / `.env` | Pydantic BaseSettings loading pinned Jev model version (`jev-1.13.0`), API keys, and timeouts. |
 | **`control_plane/policy_engine.py`** | **Step 3** | `orchestrator.py`, `node_runner.py` | Redis, DB | Evaluates Redis kill-switches (`kill_switch:{agent_id}`), Meta's Rule of Two, and budget caps. |
 | **`control_plane/agents/supervisor.yaml`** | **Step 3** | `manifest_registry` | `orchestrator.py` | Master coordinator manifest: `max_turns: 8`, `max_handoffs: 4`, allowed tool `rag_search`. |
 | **`control_plane/agents/sql_analyst.yaml`** | **Step 3** | `manifest_registry` | `orchestrator.py` | Scoped SQL database engineer manifest: allowed tool `sql_query`, subscribed skill `sql-analytics`. |
@@ -719,6 +786,8 @@ Below is the exhaustive, 100% complete index of all files in `prod-ready-ai`, gr
 | **`gateway/stream_accumulator.py`**| **Step 11: Stream Parsing**| SSE stream routers | In-memory buffer | Accumulates streaming deltas keyed by `tool_call_id` and `index` to prevent partial JSON parsing. |
 | **`gateway/consensus.py`** | **Step 11: Consensus** | High-stakes workflows | Multiple LLM routes | Confidence-weighted majority voting engine across multi-candidate evaluations. |
 | **`gateway/jev.py`** | **Step 11: System-One**| Fast evaluators | Local heuristics / API | Fast probabilistic reflex layer (`Choice`, `Score`, `Noul`) operating with sub-second latency. |
+| **`gateway/system_one_jev.py`**| **Step 1 / 6: System 1 Gateway**| `intent_classifier.py`, `lifecycle.py` | TypeSafe AI Jev SDK | Sub-200ms TypeSafe AI Jev client bundling multi-question evaluations (`route_ingress`, `evaluate_tool_risk`). |
+| **`gateway/intent_classifier.py`**| **Step 1: Fast-Path Router**| `agents/supervisor.py` | `system_one_jev.py` | Ingress intent classifier & prompt injection guardrail short-circuiting attacks (noul $\ge 0.80$). |
 | **`core/__init__.py`** | **Step 12** | Application boot | Submodules | Exports `checkpointer`, `telemetry_service`, `TokenPricingTable`. |
 | **`core/checkpointer.py`** | **Step 12: Checkpoints**| `orchestrator.py` | PostgreSQL, Redis | Dual-write state persistence ensuring crash recovery, step replay, and HITL pauses. |
 | **`core/telemetry.py`** | **Step 12: FinOps & OTel**| Orchestrator, Ingress | OpenTelemetry collector | Injects W3C `traceparent`, calculates token dollar costs, and emits GenAI trace spans. |
@@ -784,6 +853,10 @@ Below is the exhaustive, 100% complete index of all files in `prod-ready-ai`, gr
 | **`src/retrieval/reranker.py`** | **Reranking** | `retrieval/pipeline.py`| Cross-Encoder | Scores top retrieved passages with cross-encoder to select top high-precision chunks. |
 | **`src/retrieval/acl_filter.py`** | **ACL Gate** | `retrieval/pipeline.py`| PostgreSQL | Pre-filters retrieval results verifying tenant ID and user RBAC permissions live. |
 | **`src/retrieval/graph_rag.py`** | **Graph RAG** | `retrieval/pipeline.py`| In-memory Graph | In-memory knowledge graph traversing relational entity links for contextual search. |
+| **`src/retrieval/neo4j_graphrag.py`**| **Step 9: Neo4j GraphRAG**| `mcp/tools.py` | Neo4j / In-memory | Enterprise Neo4j Cypher executor with AST guardrails, schema introspection & entity traversal. |
+| **`src/browser/browser_tool.py`** | **Step 7: Browser Agent**| `mcp/tools.py` | Web endpoints | Sandboxed browser extraction with anti-SSRF protection, link parsing & clean DOM distillation. |
+| **`src/compliance/gxp_audit_trail.py`**| **Step 12: GxP Audit** | Agents, Checkpointer | Cryptographic Ledger | 21 CFR Part 11 & ALCOA+ immutable audit trail with SHA-256 hash chaining & HMAC digital signatures. |
+| **`src/compliance/hipaa_sanitizer.py`**| **Step 10: PHI Scrubber**| Post-tool hooks | Regex engine | HIPAA Safe Harbor 18-element PHI de-identification replacing medical records & dates with tokens. |
 | **`src/retrieval/hyde_raptor.py`**| **HyDE / RAPTOR** | `retrieval/pipeline.py`| LLM + Clustering | Hypothetical Document Embeddings and recursive tree summarization for abstract queries. |
 | **`src/retrieval/long_context.py`**| **Long Context** | `stream_router.py` | Context analyzer | Evaluates document token length to route between compaction, chunking, or full context. |
 | **`src/retrieval/contextual.py`** | **Contextual Chunker**| Ingestion | LLM chunker | Enriches raw text chunks with document-level and section-level header prefixes. |
@@ -813,6 +886,8 @@ Below is the exhaustive, 100% complete index of all files in `prod-ready-ai`, gr
 | **`infra/sandbox-compose.yml`** | **Infra Config** | Docker Compose | Sandbox containers | Dedicated Docker Compose configuration for hardened ephemeral sandboxes. |
 | **`infra/sandbox_runner.py`** | **Sandbox Runner** | Local scripts | Docker CLI | Helper script executing ephemeral isolated containers with `--network=none`. |
 | **`tests/__init__.py`** | **Test Init** | Pytest | Test modules | Test package marker. |
+| **`tests/test_system_one_jev.py`** | **Verification**| Pytest | Jev System One | 4 tests validating prompt injection short-circuiting, simple FAQ fast path, HITL risk interrupts & fallback. |
+| **`tests/test_enterprise_jd_primitives.py`**| **Verification**| Pytest | Enterprise Primitives | 6 tests validating Native Claude SDK runner, A2A mesh, Neo4j Cypher guardrails, Browser SSRF, GxP & HIPAA. |
 | **`tests/test_universal_primitives.py`**| **Verification**| Pytest | Primitives | 12 tests verifying Sandbox execution, timeout, dynamic discovery, RBAC, and SOP synthesis. |
 | **`tests/test_2026_enterprise_suite.py`**| **Verification**| Pytest | All 8 layers | 11 comprehensive enterprise architectural tests validating the entire production stack. |
 | **`tests/test_phase10_rag_and_edge_cases.py`**| **Verification**| Pytest | RAG Subsystem | Validates contextual chunking, RRF retrieval ($k=60$), cross-encoder reranking, and cache citations. |
@@ -1108,7 +1183,39 @@ flowchart TD
   - Exports `multi_agent_orchestrator` and `langgraph_orchestrator` for high-level execution.
   - Exports `rewoo_planner` and `critic_gate` for planning and validation.
   - Exports `TypedBlackboard` and domain scopes (`SQLScope`, `RAGScope`, `RemediationScope`) for state typing.
-  - Exports `BlackboardState`, `node_runner`, `LLMNodeRunner`, and `CORE_TOOLS`.
+  - Exports `BlackboardState`, `node_runner`, `LLMNodeRunner`, `CORE_TOOLS`, `NativeClaudeAgentRunner`, `a2a_router`, and `supervisor`.
+
+---
+
+#### 8. `agents/supervisor.py` — Ingress Supervisor & Fast-Path Triage
+* **Role:** Evaluates incoming user queries with TypeSafe AI's sub-200ms Jev System One decision engine before spawning heavy multi-agent workflows.
+* **Key Classes:** `EnterpriseSupervisor`, `SupervisorResponse`, and singleton instance `supervisor`.
+* **Execution Flow:**
+  - Evaluates `ingress_classifier.classify_and_route(query, user_role)`:
+    - If `prompt_injection_prob >= 0.80`: Refuses execution immediately with `BLOCKED_BY_POLICY`, logs `[SYSTEM1_INJECTION_BLOCK]`.
+    - If `intent == "simple_faq"` and `confidence >= 0.85`: Bypasses multi-agent ReWOO planner, dispatches single-step RAG lookup, and returns `FAST_PATH_RAG`.
+    - Else: Delegates to System 2 `MultiAgentOrchestrator.run(...)`.
+  - Attaches `system1_routing` metadata directly onto `BlackboardState`.
+
+---
+
+#### 9. `agents/claude_agent_runner.py` — Native Claude Agent SDK Loop with Ephemeral Prompt Caching
+* **Role:** First-class Claude Agent runtime implementing Anthropic's native Messages API tool-use loop with Content Blocks (`tool_use`, `tool_result`).
+* **Key Classes:** `NativeClaudeAgentRunner`, `ClaudeAgentRunResult`.
+* **Key Features:**
+  - **Ephemeral Prompt Caching (`cache_control: {"type": "ephemeral"}`):** Marks cache breakpoints on system prompt SOPs and tool schemas for 90% input cost reduction.
+  - Dispatches MCP tools via `LLMNodeRunner.execute_tool_with_state_delta`, upholding live JIT RBAC, Meta's Rule of Two, and dynamic tool updates (`loaded_tool_names`).
+  - High-fidelity deterministic simulator for offline and mock test environments.
+
+---
+
+#### 10. `agents/a2a_protocol.py` — Agent-to-Agent (A2A) Interoperability Mesh Protocol
+* **Role:** Implements standardized JSON-RPC 2.0 Agent-to-Agent peer communication without central supervisor bottlenecks.
+* **Key Classes:** `A2AMessageRouter`, `A2AMessageEnvelope`, `A2AIntent` (`discover`, `delegate`, `progress`, `result`, `failure`), and singleton instance `a2a_router`.
+* **Security & Invariants:**
+  - **Hard Tenant Isolation:** Rejects messages where sender tenant != recipient tenant.
+  - **Taint Propagation:** Preserves `context_tainted: True` across multi-agent hops.
+  - **Peer RBAC Filtering:** Checks recipient's `allowed_peer_agents` whitelist before delivering envelopes.
 
 ---
 
@@ -1433,7 +1540,24 @@ CI/CD GATE RESULT:           PASSED [READY TO DEPLOY]
 =======================================================
 ```
 
-### 3. Spin Up the Turnkey Infrastructure Stack
+### 4. Run the TypeSafe AI Jev System One Decision Suite
+```bash
+python -m pytest tests/test_system_one_jev.py -v
+```
+Validates sub-200ms prompt injection refusal (`noul >= 0.80`), simple FAQ fast-path routing, 3-tier confidence HITL interrupts, and graceful fallback.
+
+### 5. Run the Enterprise Primitives Suite (Claude SDK, A2A, Neo4j, Browser, GxP, HIPAA)
+```bash
+python -m pytest tests/test_enterprise_jd_primitives.py -v
+```
+Validates Native Claude Agent SDK loop with Ephemeral Prompt Caching, A2A tenant isolation mesh, Neo4j Cypher read-only guardrails, Browser SSRF protection, 21 CFR Part 11 cryptographic hash-chained audit trails, and HIPAA 18 Safe Harbor PHI scrubbing.
+
+### 6. Run the Universal Out-of-Syllabus Primitives Suite
+```bash
+python -m pytest tests/test_universal_primitives.py -v
+```
+
+### 7. Spin Up the Turnkey Infrastructure Stack
 ```bash
 docker-compose up -d
 ```

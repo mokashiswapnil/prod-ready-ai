@@ -223,3 +223,44 @@ class HITLAutoRollbackManager:
 
 
 hitl_manager = HITLAutoRollbackManager()
+
+
+class HITLInterruptException(Exception):
+    """Raised when an operation is paused for Human-in-the-Loop review."""
+    def __init__(self, proposal: ComprehensiveHITLProposal, reason: str):
+        super().__init__(reason)
+        self.proposal = proposal
+        self.reason = reason
+
+
+async def interrupt(
+    task_id: str,
+    tenant_id: str,
+    action_name: str,
+    target_resource: str,
+    payload: Dict[str, Any],
+    permissions_touched: Optional[List[str]] = None,
+    blast_radius: str = "HIGH",
+    rollback_handler: str = "rollback_cloud_remediation",
+    idempotency_key: Optional[str] = None,
+    reason: str = "Human approval required for high-risk or uncertain action"
+) -> ComprehensiveHITLProposal:
+    """
+    Creates an enriched HITL proposal and interrupts execution flow pending human operator decision.
+    """
+    proposal = await hitl_manager.create_proposal(
+        task_id=task_id,
+        tenant_id=tenant_id,
+        action_name=action_name,
+        target_resource=target_resource,
+        payload=payload,
+        permissions_touched=permissions_touched or ["tools:operator"],
+        blast_radius=blast_radius,
+        rollback_handler=rollback_handler,
+        idempotency_key=idempotency_key
+    )
+    logger.warning(
+        f"[HITL:INTERRUPT] Action '{action_name}' paused for operator approval (Proposal ID: {proposal.proposal_id}). Reason: {reason}"
+    )
+    raise HITLInterruptException(proposal, reason)
+

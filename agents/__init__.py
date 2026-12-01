@@ -38,6 +38,21 @@ from agents.langgraph_orchestrator import (
     LangGraphOrchestrator,
     LangGraphAgentState,
 )
+from agents.claude_agent_runner import (
+    NativeClaudeAgentRunner,
+    ClaudeAgentRunResult,
+)
+from agents.a2a_protocol import (
+    a2a_router,
+    A2AMessageRouter,
+    A2AMessageEnvelope,
+    A2AIntent,
+)
+from agents.supervisor import (
+    supervisor,
+    EnterpriseSupervisor,
+    SupervisorResponse,
+)
 
 __all__ = [
     "TypedBlackboard",
@@ -63,4 +78,13 @@ __all__ = [
     "langgraph_orchestrator",
     "LangGraphOrchestrator",
     "LangGraphAgentState",
+    "NativeClaudeAgentRunner",
+    "ClaudeAgentRunResult",
+    "a2a_router",
+    "A2AMessageRouter",
+    "A2AMessageEnvelope",
+    "A2AIntent",
+    "supervisor",
+    "EnterpriseSupervisor",
+    "SupervisorResponse",
 ]
