@@ -488,7 +488,8 @@ The table and tree below map each directory in the repository to its exact order
 ```text
 prod-ready-ai/
 ├── src/api/                           # [Step 1: Ingress] FastAPI SSE Streaming & REST Endpoints
-│   ├── stream_router.py               # POST /v1/agent/stream (SSE streaming) & /v1/agent/orchestrate
+│   ├── stream_router.py               # POST /v1/agent/stream, /orchestrate, /orchestrate/langgraph, /hitl/commit
+│   ├── rag_router.py                  # POST /v1/rag/ingest & /v1/rag/search (Hybrid RRF + Reranker + Cache)
 │   ├── billing_router.py              # HMAC billing verification and token usage endpoints
 │   ├── eval_router.py                 # Live evaluation triggering and benchmark metrics
 │   └── dependencies.py                # Principal injection, JWT verification, and rate limiting
@@ -567,6 +568,7 @@ prod-ready-ai/
     ├── test_universal_primitives.py   # Universal Primitives (Sandbox, Discovery & Synthesis)
     ├── test_2026_enterprise_suite.py  # 11 Enterprise Layer Verification Tests
     ├── test_phase10_rag_and_edge_cases.py # Hybrid RAG and Edge Cases
+    ├── test_wired_orchestration.py    # FastAPI, LangGraph HITL, Supervisor, QuarantinedReader & RAG API Tests
     └── test_suite.py                  # Step 2 Security Sanitization and RBAC Tests
 ```
 
@@ -731,7 +733,7 @@ Below is the exhaustive, 100% complete index of all files in `prod-ready-ai`, gr
 | File Path | Execution Step | Primary Caller | Primary Callee | Concrete Responsibility & Use |
 | :--- | :---: | :--- | :--- | :--- |
 | **`agents/__init__.py`** | **Step 5** | External callers | Submodules | Unified package re-exports (`multi_agent_orchestrator`, `rewoo_planner`, `NativeClaudeAgentRunner`, `a2a_router`, `supervisor`). |
-| **`agents/supervisor.py`** | **Step 1 / 5: Supervisor**| `stream_router.py`, Ingress | `intent_classifier.py`, `orchestrator.py` | Ingress supervisor: Jev System 1 prompt injection refusal & simple FAQ fast-path before System 2 ReWOO multi-agent planning. |
+| **`agents/supervisor.py`** | **Step 1 / 5: Supervisor**| `stream_router.py`, Ingress | `intent_classifier.py`, `orchestrator.py`, `langgraph_orchestrator.py` | Ingress supervisor: Jev System 1 prompt injection refusal & simple FAQ fast-path before System 2 (`multi_agent` or `langgraph`) planning. |
 | **`agents/a2a_protocol.py`** | **Step 5: A2A Mesh** | Specialist agents | Peer agents | Standardized JSON-RPC 2.0 A2A protocol enforcing tenant isolation, peer auth, and context taint propagation. |
 | **`agents/claude_agent_runner.py`**| **Step 5: Claude SDK** | Orchestrator, Agents | Anthropic API, MCP tools | Native Claude Agent SDK runner: Anthropic Messages tool loop with Ephemeral Prompt Caching (`cache_control`). |
 | **`agents/state.py`** | **Step 5** | `node_runner.py`, `langgraph_orchestrator.py` | Reducer | Defines `BlackboardState` TypedDict, `system1_routing` metadata, and `deduplicate_tool_names` reducer. |
@@ -739,7 +741,7 @@ Below is the exhaustive, 100% complete index of all files in `prod-ready-ai`, gr
 | **`agents/rewoo_planner.py`** | **Step 5** | `orchestrator.py`, `langgraph_orchestrator.py` | `gateway/router.py` | Formulates upfront `#E1`, `#E2` DAG, replaces token arguments in RAM, and runs CRITIC evaluation. |
 | **`agents/node_runner.py`** | **Step 5** | Graph workers, Orchestrator | `mcp_tools_manager`, `policy_engine`, `skills_loader` | Starts with `CORE_TOOLS`, builds progressive disclosure prompts, and evaluates JIT RBAC. |
 | **`agents/orchestrator.py`** | **Step 5** | `stream_router.py` | `rewoo_planner`, `lifecycle_pipeline`, `checkpointer` | Primary bounded multi-agent control loop enforcing `max_turns: 8` and `max_handoffs: 3`. |
-| **`agents/langgraph_orchestrator.py`** | **Step 5** | Orchestration callers | `rewoo_planner`, `policy_engine`, `checkpointer` | Compiles cyclic LangGraph StateGraph (`plan_node` $\to$ `policy_gate` $\to$ `execute` $\to$ `critic` $\to$ `synthesis`). |
+| **`agents/langgraph_orchestrator.py`** | **Step 5** | `stream_router.py`, `supervisor.py` | `rewoo_planner`, `policy_engine`, `checkpointer`, `llm_gateway` | Compiles cyclic LangGraph StateGraph (`plan_node` $\to$ `policy_gate` $\to$ `execute` $\to$ `critic` $\to$ `synthesis`) with HITL Propose-Then-Commit. |
 | **`control_plane/__init__.py`** | **Step 3** | Application boot | Submodules | Exports `policy_engine`, `manifest_registry`, `AgentManifest`, and `AgentGovernanceConfig`. |
 | **`control_plane/settings.py`** | **Step 3: Settings** | Application boot, Gateways | Environment / `.env` | Pydantic BaseSettings loading pinned Jev model version (`jev-1.13.0`), API keys, and timeouts. |
 | **`control_plane/policy_engine.py`** | **Step 3** | `orchestrator.py`, `node_runner.py` | Redis, DB | Evaluates Redis kill-switches (`kill_switch:{agent_id}`), Meta's Rule of Two, and budget caps. |
@@ -811,7 +813,8 @@ Below is the exhaustive, 100% complete index of all files in `prod-ready-ai`, gr
 | **`src/main.py`** | **Application Boot**| Uvicorn / ASGI | Subsystems | Application entrypoint; manages startup/shutdown lifespan, DB pools, and registry sync. |
 | **`src/config.py`** | **Config** | All modules | Environment / `.env` | Pydantic Settings holding database URLs, Redis hosts, model keys, and app flags. |
 | **`src/api/__init__.py`** | **API Init** | `src/main.py` | API Routers | Package marker for `src/api`. |
-| **`src/api/stream_router.py`** | **Step 1: SSE Ingress**| HTTP Clients | `quarantined_reader`, `multi_agent_orchestrator` | SSE streaming endpoint (`POST /v1/agent/stream`) and orchestration router (`/v1/agent/orchestrate`). |
+| **`src/api/stream_router.py`** | **Step 1: SSE Ingress**| HTTP Clients | `quarantined_reader`, `multi_agent_orchestrator`, `langgraph_orchestrator`, `supervisor` | SSE streaming (`/v1/agent/stream`), orchestration (`/v1/agent/orchestrate`, `/v1/agent/orchestrate/langgraph`), and HITL commit (`/v1/agent/hitl/commit`). |
+| **`src/api/rag_router.py`** | **Step 9: RAG Ingress**| HTTP Clients | `rag_ingestion_engine`, `hybrid_rrf_retriever`, `cross_encoder_reranker`, `rag_semantic_cache` | Tenant-isolated RAG ingestion (`POST /v1/rag/ingest`) and Hybrid RRF + Reranker search (`POST /v1/rag/search`). |
 | **`src/api/billing_router.py`** | **Billing Ingress** | Billing Clients | `billing_signature` | Validates HMAC-signed usage webhooks and reports token expenditures. |
 | **`src/api/eval_router.py`** | **Eval Ingress** | CI Runners | `eval_runner` | HTTP triggers for Golden Dataset evaluation and live gating metrics. |
 | **`src/api/dependencies.py`** | **Step 1: Ingress** | FastAPI Route Handlers | `auth.py` | Injects validated `AuthenticatedPrincipal`, role scopes, and rate-limiting guards. |
@@ -891,6 +894,7 @@ Below is the exhaustive, 100% complete index of all files in `prod-ready-ai`, gr
 | **`tests/test_universal_primitives.py`**| **Verification**| Pytest | Primitives | 12 tests verifying Sandbox execution, timeout, dynamic discovery, RBAC, and SOP synthesis. |
 | **`tests/test_2026_enterprise_suite.py`**| **Verification**| Pytest | All 8 layers | 11 comprehensive enterprise architectural tests validating the entire production stack. |
 | **`tests/test_phase10_rag_and_edge_cases.py`**| **Verification**| Pytest | RAG Subsystem | Validates contextual chunking, RRF retrieval ($k=60$), cross-encoder reranking, and cache citations. |
+| **`tests/test_wired_orchestration.py`**| **Verification**| Pytest | FastAPI & LangGraph | 5 integration tests verifying LangGraph HITL + `/v1/agent/hitl/commit`, `/v1/agent/orchestrate/langgraph`, `QuarantinedReader` tainting, `EnterpriseSupervisor`, and `/v1/rag/*`. |
 | **`tests/test_suite.py`** | **Verification** | Pytest | Security & RBAC | Validates Step 2 security sanitization, XML spotlighting, and tenant isolation. |
 
 ---
@@ -1127,18 +1131,20 @@ flowchart TD
 * **Role:** Implements the same multi-agent governance using **LangGraph's cyclic StateGraph** architecture.
 * **Key Classes:** `LangGraphOrchestrator`, `LangGraphAgentState` (TypedDict), and singleton instance `langgraph_orchestrator`.
 * **Who Invokes It:**
-  - Invoked programmatically via `await langgraph_orchestrator.run(prompt, tenant_id, user_id, ...)` whenever a persistent, graph-visualized workflow or cyclic human-in-the-loop graph is needed.
+  - `POST /v1/agent/orchestrate/langgraph` and `POST /v1/agent/orchestrate` (when `engine="langgraph"`) in `src/api/stream_router.py`.
+  - `EnterpriseSupervisor.run(..., engine="langgraph")` in `agents/supervisor.py`.
+  - Programmatically via `await langgraph_orchestrator.run(prompt, tenant_id, user_id, ...)` whenever a cyclic StateGraph workflow with checkpointed HITL is needed.
 * **Internal Execution (Graph Node & Edge Lifecycle):**
   - **`plan_node`:** Generates the ReWOO plan and initializes `plan_steps`. Unconditionally transitions to `policy_gate_node`.
-  - **`policy_gate_node`:** Evaluates governance rules.
+  - **`policy_gate_node`:** Evaluates governance rules, increments `current_turn`/`handoff_count` against `max_turns`/`max_handoffs`, and checks `policy_engine`.
     - *Conditional edge `_route_after_policy`:*
       - If permitted $\to$ `execute_step_node`.
       - If policy violation $\to$ `END`.
-      - If all steps finished $\to$ `synthesis_node`.
-  - **`execute_step_node`:** Resolves `#E1` arguments, checks HITL pause, executes tool with lifecycle hooks, records observations to Blackboard adapter.
+      - If all steps finished or bounds reached $\to$ `synthesis_node`.
+  - **`execute_step_node`:** Resolves `#E1` arguments, persists HITL proposals via `checkpointer.propose_hitl_action()` for mutating tools, executes tool with lifecycle hooks, and records observations to Blackboard scopes.
     - *Conditional edge `_route_after_execution`:*
       - If paused for HITL $\to$ `END` (status: `PAUSED_FOR_HITL`).
-      - If tool failed $\to$ `END`.
+      - If blocked by policy hook (`BLOCKED_BY_POLICY`) or `ERROR` $\to$ `END`.
       - If tool succeeded $\to$ `critic_node`.
   - **`critic_node`:** Deterministic CRITIC gate checks output quality.
     - *Conditional edge `_route_after_critic`:*
@@ -1194,7 +1200,7 @@ flowchart TD
   - Evaluates `ingress_classifier.classify_and_route(query, user_role)`:
     - If `prompt_injection_prob >= 0.80`: Refuses execution immediately with `BLOCKED_BY_POLICY`, logs `[SYSTEM1_INJECTION_BLOCK]`.
     - If `intent == "simple_faq"` and `confidence >= 0.85`: Bypasses multi-agent ReWOO planner, dispatches single-step RAG lookup, and returns `FAST_PATH_RAG`.
-    - Else: Delegates to System 2 `MultiAgentOrchestrator.run(...)`.
+    - Else: Delegates to System 2 (`MultiAgentOrchestrator.run(...)` when `engine="multi_agent"` or `langgraph_orchestrator.run(...)` when `engine="langgraph"`), sanitizing any `untrusted_content` via `QuarantinedReader` first.
   - Attaches `system1_routing` metadata directly onto `BlackboardState`.
 
 ---

@@ -31,6 +31,7 @@ from src.retrieval.hybrid_search import bm25_index
 from src.api.stream_router import router as stream_router
 from src.api.billing_router import router as billing_router
 from src.api.eval_router import router as eval_router
+from src.api.rag_router import router as rag_router
 import os
 import json
 from mcp.server import mcp_router
@@ -133,6 +134,7 @@ app.add_middleware(
 app.include_router(stream_router)
 app.include_router(billing_router)
 app.include_router(eval_router)
+app.include_router(rag_router)
 app.include_router(mcp_router)
 
 

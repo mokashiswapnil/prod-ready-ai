@@ -19,7 +19,7 @@ import json
 import asyncio
 import time
 import uuid
-from typing import AsyncGenerator, Optional, Dict, Any, List
+from typing import AsyncGenerator, Optional, Dict, Any, List, Literal
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -552,13 +552,28 @@ async def resume_hitl_task(
 # 2026 Multi-Agent Orchestration & Propose-Then-Commit Endpoints
 # -------------------------------------------------------------
 from agents.orchestrator import multi_agent_orchestrator
+from agents.langgraph_orchestrator import langgraph_orchestrator
+from agents.supervisor import supervisor as enterprise_supervisor
 from core.checkpointer import checkpointer
+from security.quarantined_reader import quarantined_reader
 
 
 class OrchestrateRequest(BaseModel):
     prompt: str = Field(description="User prompt or complex instruction")
     session_id: Optional[str] = Field(default=None)
     context_tainted: bool = Field(default=False)
+    engine: Literal["multi_agent", "langgraph"] = Field(
+        default="multi_agent",
+        description="Orchestration engine: 'multi_agent' (sequential ReWOO loop) or 'langgraph' (StateGraph)"
+    )
+    use_system1_supervisor: bool = Field(
+        default=False,
+        description="When true, runs Jev System 1 fast-path triage & injection guard before System 2"
+    )
+    untrusted_content: Optional[str] = Field(
+        default=None,
+        description="Optional external untrusted HTML/email/text sanitized via Dual-LLM Quarantined Reader (forces context_tainted=True)"
+    )
 
 
 class CommitProposalRequest(BaseModel):
@@ -568,6 +583,22 @@ class CommitProposalRequest(BaseModel):
     operator_comment: Optional[str] = None
 
 
+async def _sanitize_untrusted_payload(
+    prompt: str,
+    untrusted_content: Optional[str],
+    context_tainted: bool
+) -> tuple[str, bool]:
+    """Sanitizes untrusted external payloads via QuarantinedReader and enforces context tainting."""
+    if not untrusted_content:
+        return prompt, context_tainted
+    extracted = await quarantined_reader.extract_safe_content(
+        untrusted_content,
+        source_label="api_orchestrate_ingress"
+    )
+    safe_prompt = f"{prompt}\n\n[Quarantined Summary]: {extracted.clean_summary}"
+    return safe_prompt, True
+
+
 @router.post("/orchestrate")
 async def orchestrate_agent_plan(
     request: OrchestrateRequest,
@@ -575,18 +606,83 @@ async def orchestrate_agent_plan(
 ):
     """
     2026 Bounded Multi-Agent Orchestration Endpoint.
-    Executes ReWOO dependency planning, Typed Blackboard updates,
-    and Policy Engine governance.
+    Supports MultiAgentOrchestrator, LangGraphOrchestrator, System 1 Supervisor triage,
+    and Dual-LLM Quarantined Reader ingestion.
     """
+    effective_prompt, effective_tainted = await _sanitize_untrusted_payload(
+        request.prompt,
+        request.untrusted_content,
+        request.context_tainted
+    )
+
+    if request.use_system1_supervisor:
+        sup_res = await enterprise_supervisor.run(
+            prompt=effective_prompt,
+            tenant_id=principal.tenant_id,
+            user_id=principal.user_id,
+            session_id=request.session_id,
+            user_role=principal.role,
+            context_tainted=effective_tainted,
+            engine=request.engine
+        )
+        return sup_res.model_dump()
+
+    if request.engine == "langgraph":
+        return await langgraph_orchestrator.run(
+            prompt=effective_prompt,
+            tenant_id=principal.tenant_id,
+            user_id=principal.user_id,
+            session_id=request.session_id,
+            user_role=principal.role,
+            context_tainted=effective_tainted
+        )
+
     result = await multi_agent_orchestrator.run(
-        prompt=request.prompt,
+        prompt=effective_prompt,
         tenant_id=principal.tenant_id,
         user_id=principal.user_id,
         session_id=request.session_id,
         user_role=principal.role,
-        context_tainted=request.context_tainted
+        context_tainted=effective_tainted
     )
     return result.model_dump()
+
+
+@router.post("/orchestrate/langgraph")
+async def orchestrate_langgraph_plan(
+    request: OrchestrateRequest,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal)
+):
+    """
+    2026 LangGraph Cyclic StateGraph Orchestration Endpoint.
+    Executes ReWOO DAG planning, Policy Gate, HITL Propose-Then-Commit, and CRITIC verification.
+    """
+    effective_prompt, effective_tainted = await _sanitize_untrusted_payload(
+        request.prompt,
+        request.untrusted_content,
+        request.context_tainted
+    )
+
+    if request.use_system1_supervisor:
+        sup_res = await enterprise_supervisor.run(
+            prompt=effective_prompt,
+            tenant_id=principal.tenant_id,
+            user_id=principal.user_id,
+            session_id=request.session_id,
+            user_role=principal.role,
+            context_tainted=effective_tainted,
+            engine="langgraph"
+        )
+        return sup_res.model_dump()
+
+    return await langgraph_orchestrator.run(
+        prompt=effective_prompt,
+        tenant_id=principal.tenant_id,
+        user_id=principal.user_id,
+        session_id=request.session_id,
+        user_role=principal.role,
+        context_tainted=effective_tainted
+    )
 
 
 @router.post("/hitl/commit")

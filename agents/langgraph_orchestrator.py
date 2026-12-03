@@ -20,7 +20,7 @@ from hooks.pre_tool import PreToolContext
 from mcp.tools import mcp_tools_manager
 from mcp.protocol import MCPMetaParams
 from gateway.router import llm_gateway
-from gateway.jev import jev_engine
+from security.quarantined_reader import quarantined_reader
 from skills.loader import skills_loader
 
 logger = logging.getLogger("agents.langgraph_engine")
@@ -103,6 +103,7 @@ class LangGraphOrchestrator:
             {
                 "critic": "critic_node",
                 "pause_hitl": END,
+                "blocked": END,
                 "error": END
             }
         )
@@ -141,7 +142,7 @@ class LangGraphOrchestrator:
         }
 
     async def _policy_gate_node(self, state: LangGraphAgentState) -> Dict[str, Any]:
-        """Evaluates governance rules before executing the current step."""
+        """Evaluates governance rules and turn/handoff bounds before executing the current step."""
         steps = state.get("plan_steps", [])
         idx = state.get("current_step_index", 0)
 
@@ -149,9 +150,23 @@ class LangGraphOrchestrator:
         if idx >= len(steps):
             return {"status": "READY_TO_SYNTHESIZE"}
 
+        next_turn = state.get("current_turn", 0) + 1
+        max_turns = state.get("max_turns", 8)
+        if next_turn > max_turns:
+            logger.warning(f"[LangGraph:Bounds] Task '{state['task_id']}' reached max turns cap ({max_turns}).")
+            return {"status": "READY_TO_SYNTHESIZE"}
+
         step_data = steps[idx]
         target_agent = step_data.get("target_agent", "supervisor")
         tool_name = step_data.get("tool_name", "")
+
+        handoff_count = state.get("handoff_count", 0)
+        max_handoffs = state.get("max_handoffs", 3)
+        if target_agent != state.get("active_agent", "supervisor"):
+            handoff_count += 1
+            if handoff_count > max_handoffs:
+                logger.warning(f"[LangGraph:Bounds] Task '{state['task_id']}' exceeded max handoffs ({max_handoffs}).")
+                return {"status": "READY_TO_SYNTHESIZE"}
 
         tool_def = mcp_tools_manager.get_tool(tool_name)
         is_consequential = tool_def.is_mutating if tool_def else False
@@ -165,6 +180,8 @@ class LangGraphOrchestrator:
                 tool_name=tool_name,
                 is_consequential=is_consequential,
                 context_tainted=state.get("context_tainted", False),
+                requested_tokens=250,
+                estimated_cost_usd=0.005,
                 user_role=state.get("user_role", "member")
             )
         )
@@ -181,6 +198,8 @@ class LangGraphOrchestrator:
 
         return {
             "active_agent": target_agent,
+            "current_turn": next_turn,
+            "handoff_count": handoff_count,
             "status": "APPROVED_TO_EXECUTE"
         }
 
@@ -197,7 +216,7 @@ class LangGraphOrchestrator:
 
         # Check HITL requirement
         manifest = manifest_registry.get_manifest(step.target_agent)
-        hitl_threshold = manifest.hitl_threshold if manifest else "operator_only"
+        hitl_threshold = manifest.hitl_threshold if manifest else "HIGH"
 
         # Progressive Disclosure Level 2: Ingest subscribed skills if present
         if manifest and manifest.subscribed_skills:
@@ -210,23 +229,24 @@ class LangGraphOrchestrator:
         tool_def = mcp_tools_manager.get_tool(step.tool_name)
         is_mutating = tool_def.is_mutating if tool_def else False
 
-        if is_mutating and hitl_threshold in ["operator_only", "always"]:
-            idem_key = f"hitl_lg_{uuid.uuid4().hex[:8]}"
-            proposal = HITLProposal(
-                proposal_id=f"prop_{uuid.uuid4().hex[:8]}",
-                tool_name=step.tool_name,
-                proposed_arguments=resolved_args,
-                idempotency_key=idem_key,
-                reason=f"Action requires human confirmation under {hitl_threshold} policy."
-            )
-            # Create blackboard adapter to persist proposal
+        if is_mutating and hitl_threshold not in ["NONE", "NEVER", "none", "never"]:
             bb_adapter = self._to_blackboard(state)
-            await checkpointer.pause_for_hitl(bb_adapter, proposal)
+            proposal = await checkpointer.propose_hitl_action(
+                blackboard=bb_adapter,
+                agent_id=step.target_agent,
+                action_name=step.tool_name,
+                target_resource=resolved_args.get("resource_id", "default_resource"),
+                payload=resolved_args,
+                risk_level=hitl_threshold,
+            )
 
             return {
                 "status": "PAUSED_FOR_HITL",
                 "proposal": proposal.model_dump(),
-                "approval_prompt": f"Approval Required: Agent '{step.target_agent}' requests to run '{step.tool_name}'."
+                "approval_prompt": (
+                    f"Approval Required: Agent '{step.target_agent}' requests to run '{step.tool_name}'. "
+                    f"Proposal ID: {proposal.proposal_id}."
+                ),
             }
 
         # Lifecycle Tool Pipeline Execution
@@ -331,13 +351,36 @@ class LangGraphOrchestrator:
         }
 
     async def _synthesis_node(self, state: LangGraphAgentState) -> Dict[str, Any]:
-        """Synthesizes all executed steps into a cohesive final response."""
+        """Synthesizes all executed steps into a cohesive final response via LLMGateway."""
         prompt = state["original_prompt"]
         prior_outputs = state.get("prior_outputs", {})
         outputs_str = "\n".join([f"- {k}: {v}" for k, v in prior_outputs.items()])
 
+        catalog_meta = skills_loader.get_catalog_prompt_metadata()
+        synthesis_messages = [
+            {
+                "role": "system",
+                "content": (
+                    "Synthesize the verified step observations into a concise enterprise answer.\n\n"
+                    f"{catalog_meta}"
+                ),
+            },
+            {
+                "role": "user",
+                "content": f"Query: {prompt}\nStep Outputs:\n{outputs_str}",
+            },
+        ]
+        llm_res = await llm_gateway.generate(
+            messages=synthesis_messages,
+            temperature=0.2,
+            tenant_id=state["tenant_id"],
+            trace_id=state.get("trace_id"),
+        )
+        synthesized = llm_res.get("content") or ""
+
         final_answer = (
             f"Successfully executed task '{state['task_id']}'.\n\n"
+            f"Synthesis:\n{synthesized}\n\n"
             f"Summary of findings:\n{outputs_str}\n\n"
             f"Prompt '{prompt}' resolved with enterprise invariants upheld."
         )
@@ -358,10 +401,12 @@ class LangGraphOrchestrator:
             return "synthesize"
         return "execute"
 
-    def _route_after_execution(self, state: LangGraphAgentState) -> Literal["critic", "pause_hitl", "error"]:
+    def _route_after_execution(self, state: LangGraphAgentState) -> Literal["critic", "pause_hitl", "blocked", "error"]:
         status = state.get("status")
         if status == "PAUSED_FOR_HITL":
             return "pause_hitl"
+        if status == "BLOCKED_BY_POLICY":
+            return "blocked"
         if status == "ERROR":
             return "error"
         return "critic"
@@ -398,7 +443,9 @@ class LangGraphOrchestrator:
             context_tainted=state.get("context_tainted", False),
             active_agent=state.get("active_agent", "supervisor"),
             current_turn=state.get("current_turn", 1),
+            max_turns=state.get("max_turns", 8),
             handoff_count=state.get("handoff_count", 0),
+            max_handoffs=state.get("max_handoffs", 3),
             sql_scope=state.get("sql_scope", {}),
             rag_scope=state.get("rag_scope", {}),
             remediation_scope=state.get("remediation_scope", {}),
@@ -418,19 +465,35 @@ class LangGraphOrchestrator:
         task_id: Optional[str] = None,
         user_role: str = "member",
         context_tainted: bool = False,
-        trace_id: Optional[str] = None
+        trace_id: Optional[str] = None,
+        untrusted_content: Optional[str] = None
     ) -> Dict[str, Any]:
         """Executes compiled LangGraph StateGraph from initial prompt to END."""
         t_id = task_id or f"task_lg_{uuid.uuid4().hex[:10]}"
         s_id = session_id or f"sess_lg_{uuid.uuid4().hex[:10]}"
+
+        effective_prompt = prompt
+        effective_tainted = context_tainted
+        initial_scratchpad: List[str] = []
+
+        if untrusted_content:
+            extracted = await quarantined_reader.extract_safe_content(
+                untrusted_content,
+                source_label="langgraph_ingress"
+            )
+            effective_tainted = True  # Invariant: external untrusted ingestion always taints context
+            effective_prompt = f"{prompt}\n\n[Quarantined Summary]: {extracted.clean_summary}"
+            initial_scratchpad.append(
+                f"QuarantinedReader processed external content (adversarial={extracted.is_adversarial})."
+            )
 
         initial_state: LangGraphAgentState = {
             "task_id": t_id,
             "tenant_id": tenant_id,
             "user_id": user_id,
             "session_id": s_id,
-            "original_prompt": prompt,
-            "context_tainted": context_tainted,
+            "original_prompt": effective_prompt,
+            "context_tainted": effective_tainted,
             "user_role": user_role,
             "loaded_tool_names": [],
             "trace_id": trace_id or f"trace_{uuid.uuid4().hex[:8]}",
@@ -442,7 +505,7 @@ class LangGraphOrchestrator:
             "sql_scope": {},
             "rag_scope": {},
             "remediation_scope": {},
-            "scratchpad": [],
+            "scratchpad": initial_scratchpad,
             "status": "INITIALIZED"
         }
 
